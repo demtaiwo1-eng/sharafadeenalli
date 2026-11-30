@@ -641,6 +641,19 @@ function configuredOAuthProviders() {
       "Access is subject to the provider's free API quota, app approval and current terms."
   }));
 }
+
+// Public readiness exposes boolean configuration state only; no secret values or tokens.
+app.get("/v1/auth/readiness", (req,res) => {
+  res.set("Cache-Control","no-store");
+  res.json({
+    databaseConfigured:Boolean(pool),
+    adminAuthConfigured:Boolean(adminToken),
+    encryptionKeyConfigured:Boolean(tokenKey()),
+    redirectUriConfigured:Boolean(OAUTH_REDIRECT_URI && OAUTH_REDIRECT_URI.startsWith("https://")),
+    redirectUri:OAUTH_REDIRECT_URI && OAUTH_REDIRECT_URI.startsWith("https://") ? OAUTH_REDIRECT_URI : null,
+    providers:configuredOAuthProviders().map(({id,label,developerUrl,configured})=>({id,label,developerUrl,configured}))
+  });
+});
 app.get("/v1/auth/connections", dbRequired, adminRequired, async (req,res,next) => {
   try {
     const result=await pool.query("SELECT provider, scopes, expires_at, connected_at, updated_at FROM oauth_connections ORDER BY provider");
