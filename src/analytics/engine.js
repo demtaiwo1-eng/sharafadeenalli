@@ -34,7 +34,7 @@ function classifyPost(post) {
   const text = String(post.text || "");
   const lower = text.toLocaleLowerCase("en-NG");
   const tokens = tokenize(text);
-  const geographicText = lower.replace(/\\blagos[-\\s]+ibadan\\s+expressway\\b/gi, "lagos expressway");
+  const geographicText = lower.replace(/\blagos[-\s]+ibadan\s+expressway\b/gi, "lagos expressway");
   const locations = OYO_LOCATIONS.filter(place => containsPlace(geographicText, place));
   const issues = ISSUE_TAXONOMY.map(issue => ({
     key: issue.key, label: issue.label,
