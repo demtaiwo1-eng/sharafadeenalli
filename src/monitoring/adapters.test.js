@@ -47,3 +47,44 @@ test("RSS collector keeps official Oyo updates and Oyo-relevant newsroom items o
   assert.ok(result.posts.every(post => post.queryMatched === true));
   assert.ok(!result.posts.some(post => post.url.endsWith("/business")));
 });
+
+test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagram media", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/me/accounts")) {
+      return new Response(JSON.stringify({ data: [{
+        id: "page-1",
+        name: "Oyo Public Page",
+        access_token: "page-token",
+        instagram_business_account: { id: "ig-1" }
+      }]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/page-1/posts")) {
+      assert.equal(url.searchParams.get("access_token"), "page-token");
+      return new Response(JSON.stringify({ data: [
+        { id: "fb-1", message: "Oyo State community road project update", permalink_url: "https://www.facebook.com/oyopage/posts/1", created_time: "2026-12-01T10:00:00+0000" },
+        { id: "fb-2", message: "National entertainment update", permalink_url: "https://www.facebook.com/oyopage/posts/2", created_time: "2026-12-01T10:05:00+0000" }
+      ]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/ig-1/media")) {
+      assert.equal(url.searchParams.get("access_token"), "page-token");
+      return new Response(JSON.stringify({ data: [
+        { id: "ig-1-post", caption: "Community water project in Iseyin", permalink: "https://www.instagram.com/p/oyo1/", timestamp: "2026-12-01T11:00:00+0000", username: "oyo_public" },
+        { id: "ig-2-post", caption: "Weekend fashion photo", permalink: "https://www.instagram.com/p/other/", timestamp: "2026-12-01T11:05:00+0000", username: "oyo_public" }
+      ]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("unexpected_graph_api_path");
+  };
+
+  const facebook = await runAdapter("facebook", { accessToken: "user-token" });
+  const instagram = await runAdapter("instagram", { accessToken: "user-token" });
+  assert.equal(facebook.posts.length, 1);
+  assert.equal(facebook.posts[0].id, "fb-1");
+  assert.equal(facebook.posts[0].author, "Oyo Public Page");
+  assert.equal(instagram.posts.length, 1);
+  assert.equal(instagram.posts[0].id, "ig-1-post");
+  assert.equal(instagram.posts[0].author, "oyo_public");
+});
