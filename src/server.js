@@ -634,11 +634,12 @@ function oauthRedirectUri() {
 }
 function configuredOAuthProviders() {
   return Object.entries(OAUTH_PROVIDERS).map(([id,p]) => ({
-    id, label:p.label, developerUrl:p.developerUrl, configured:Boolean(process.env[p.client] && (p.auth!=="basic" || process.env[p.secret]) && (!p.businessLogin || META_LOGIN_CONFIG_ID)),
+    id, label:p.label, developerUrl:p.developerUrl, configured:Boolean(process.env[p.client] && (!p.secret || process.env[p.secret]) && (!p.businessLogin || META_LOGIN_CONFIG_ID)),
     connected:false, scopes:p.scopes,
-    note: id==="x" ? "API read access may require a paid X developer entitlement; no paid plan will be activated." :
+    note: p.businessLogin ? "Uses the saved Facebook Login for Business configuration; requested permissions are controlled by Meta and access is subject to approval." :
+      id==="x" ? "API read access may require a paid X developer entitlement; no paid plan will be activated." :
       id==="linkedin" ? "Basic identity scopes only; broader organisation/member content requires LinkedIn approval." :
-      ["facebook","instagram","threads","tiktok"].includes(id) ? "Provider app review and permission approval may be required." :
+      ["threads","tiktok"].includes(id) ? "Provider app review and permission approval may be required." :
       "Access is subject to the provider's free API quota, app approval and current terms."
   }));
 }
