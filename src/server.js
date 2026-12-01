@@ -514,6 +514,18 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   } catch(error){next(error);}
 });
 
+app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
+  try {
+    const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||30,1),100);
+    const result=await pool.query(
+      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\" FROM social_posts WHERE verification_status <> 'excluded' ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $1",
+      [limit]
+    );
+    res.set("Cache-Control","no-store");
+    res.json({items:result.rows,generatedAt:new Date().toISOString(),note:"Collected public-source records are leads for review, not independently verified facts."});
+  } catch(error){next(error);}
+});
+
 app.get("/v1/monitoring/keywords", dbRequired, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 40, 1), 100);
