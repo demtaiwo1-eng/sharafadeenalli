@@ -116,7 +116,7 @@ async function youtube(oauthAccessToken) {
 }
 
 function metaGraphUrl(path, params = {}) {
-  const url=new URL("https://graph.facebook.com/v22.0/"+String(path).replace(/^\\//,""));
+  const url=new URL("https://graph.facebook.com/v22.0/"+String(path));
   for(const [key,value] of Object.entries(params)) if(value!==undefined && value!==null) url.searchParams.set(key,String(value));
   return url.toString();
 }
