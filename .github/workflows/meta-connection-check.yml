@@ -1,0 +1,35 @@
+name: Meta connection check
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_login_links:
+        description: Generate one-time Facebook and Instagram Login for Business links
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check live Meta connection readiness
+        env:
+          CAMPTECH_API_URL: https://camptech-oyo-api.onrender.com
+          ADMIN_API_TOKEN: ${{ secrets.CAMPTECH_ADMIN_API_TOKEN }}
+        run: |
+          if [ "${{ inputs.create_login_links }}" = "true" ]; then
+            node scripts/meta-connection-check.mjs --create-links
+          else
+            node scripts/meta-connection-check.mjs
+          fi
