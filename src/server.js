@@ -562,6 +562,11 @@ const crypto = require("node:crypto");
 const OAUTH_REDIRECT_URI = process.env.OAUTH_REDIRECT_URI || "";
 const OAUTH_FRONTEND_URL = process.env.OAUTH_FRONTEND_URL || "https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/";
 const META_LOGIN_CONFIG_ID = process.env.META_LOGIN_CONFIG_ID || "";
+const META_ENV_CHECKS = Object.freeze({
+  appIdPresent: Boolean(process.env.META_APP_ID && process.env.META_APP_ID.trim()),
+  appSecretPresent: Boolean(process.env.META_APP_SECRET && process.env.META_APP_SECRET.trim()),
+  loginConfigIdPresent: Boolean(META_LOGIN_CONFIG_ID.trim())
+});
 const TOKEN_KEY_TEXT = process.env.OAUTH_TOKEN_ENCRYPTION_KEY || "";
 function tokenKey() {
   let key;
@@ -620,6 +625,7 @@ app.get("/v1/auth/readiness", (req,res) => {
     encryptionKeyConfigured:Boolean(tokenKey()),
     redirectUriConfigured:Boolean(OAUTH_REDIRECT_URI && OAUTH_REDIRECT_URI.startsWith("https://")),
     redirectUri:OAUTH_REDIRECT_URI && OAUTH_REDIRECT_URI.startsWith("https://") ? OAUTH_REDIRECT_URI : null,
+    metaEnvironment:META_ENV_CHECKS,
     providers:configuredOAuthProviders().map(({id,label,developerUrl,configured})=>({id,label,developerUrl,configured}))
   });
 });
