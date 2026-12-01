@@ -275,7 +275,7 @@ async function runConfiguredAdapter(name) {
 }
 async function syncConfiguredAdapters() {
   const results=[];
-  for(const name of ["reddit","youtube","mastodon","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
+  for(const name of ["reddit","youtube","facebook","instagram","mastodon","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
   return results;
 }
 
