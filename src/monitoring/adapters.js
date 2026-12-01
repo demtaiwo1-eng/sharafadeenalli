@@ -26,6 +26,14 @@ function xmlValue(block, names) {
 }
 function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
 
+const OYO_LOCAL_RELEVANCE = /\\b(?:Oyo\\s+State|Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\\s+Ire|Ona\\s+Ara|Oyo\\s+(?:North|South|Central|East|West))\\b/i;
+function isOyoNewsItem(text, feedUrl) {
+  let host = "";
+  try { host = new URL(feedUrl).hostname.toLowerCase(); } catch {}
+  const officialOyoFeed = host === "oyostate.gov.ng" || host.endsWith(".oyostate.gov.ng");
+  return exactAnchor(text) || officialOyoFeed || OYO_LOCAL_RELEVANCE.test(String(text || ""));
+}
+
 async function reddit(oauthAccessToken) {
   const { REDDIT_CLIENT_ID:id, REDDIT_CLIENT_SECRET:secret, REDDIT_USER_AGENT:agent, REDDIT_REFRESH_TOKEN:refresh } = process.env;
   if (!oauthAccessToken && (!id || !secret || !agent || !refresh)) return { configured:false, posts:[], note:"Connect Reddit with OAuth or configure its client, user agent and refresh token." };
@@ -104,27 +112,41 @@ async function mastodon(oauthAccessToken) {
 
 async function rss() {
   const feeds=String(process.env.NEWS_RSS_FEEDS || "").split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
-  if (!feeds.length) return { configured:false, posts:[], note:"NEWS_RSS_FEEDS is not configured." };
+  if (!feeds.length) return { configured:false, posts:[], note:"NEWS_RSS_FEEDS is not configured. Add public Oyo State and Nigerian newsroom RSS feed URLs." };
   const posts=[];
   for (const feed of feeds) {
     try {
       const url=new URL(feed);
       if (!["http:","https:"].includes(url.protocol)) continue;
-      const response=await fetch(url, { headers:{ Accept:"application/atom+xml, application/rss+xml, application/xml, text/xml" }, signal:AbortSignal.timeout(10000) });
+      const response=await fetch(url, { headers:{ Accept:"application/atom+xml, application/rss+xml, application/xml, text/xml" }, signal:AbortSignal.timeout(12000) });
       if (!response.ok) continue;
       const xml=await response.text();
-      const blocks=[...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)];
+      const blocks=[...xml.matchAll(/<(item|entry)\\b[^>]*>([\\s\\S]*?)<\\/\\1>/gi)];
       for (const match of blocks) {
-        const block=match[2], title=xmlValue(block,["title"]), description=xmlValue(block,["description","summary","content"]), text=[title,description].filter(Boolean).join("\\n");
-        if (!exactAnchor(text)) continue;
-        const linkMatch=block.match(/<link(?:\s+[^>]*)?href=["']([^"']+)["'][^>]*\/?\s*>|<link[^>]*>(https?:[^<]+)<\/link>/i);
+        const block=match[2];
+        const title=xmlValue(block,["title"]);
+        const description=xmlValue(block,["description","summary","content"]);
+        const text=[title,description].filter(Boolean).join("\\n");
+        if (!isOyoNewsItem(text, url.href)) continue;
+        const linkMatch=block.match(/<link(?:\\s+[^>]*)?href=["']([^"']+)["'][^>]*\\/?\\s*>|<link[^>]*>(https?:[^<]+)<\\/link>/i);
         const link=linkMatch?.[1] || linkMatch?.[2] || xmlValue(block,["guid","id"]);
         const date=xmlValue(block,["pubDate","published","updated","dc:date"]);
-        posts.push({ id:link || title, text, url:link, author:xmlValue(block,["author","dc:creator"]), publishedAt:date ? new Date(date).toISOString() : null, replies:[] });
+        const publishedMs=date ? Date.parse(date) : NaN;
+        if (!link || !Number.isFinite(publishedMs)) continue;
+        const author=xmlValue(block,["author","dc:creator"]) || url.hostname;
+        posts.push({
+          id:link || title, text, url:link, author,
+          publishedAt:new Date(publishedMs).toISOString(), replies:[], queryMatched:true
+        });
       }
-    } catch {}
+    } catch (error) {
+      // A malformed or unavailable feed must not prevent the remaining feeds from being collected.
+    }
   }
-  return { configured:true, posts, note:"Only configured public RSS/Atom feed items containing an exact anchor match are included; feed coverage is not comprehensive." };
+  return {
+    configured:true, posts,
+    note:"Public RSS/Atom collection: includes all items from the official Oyo State Government feed and Oyo-place/anchor matches from configured news feeds. Only titles, summaries, source links and publication dates are stored; coverage depends on the feeds."
+  };
 }
 
 async function gdelt() {
