@@ -594,6 +594,7 @@ app.post("/v1/admin/updates", dbRequired, adminRequired, async (req, res, next) 
 const crypto = require("node:crypto");
 const OAUTH_REDIRECT_URI = process.env.OAUTH_REDIRECT_URI || "";
 const OAUTH_FRONTEND_URL = process.env.OAUTH_FRONTEND_URL || "https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/";
+const META_LOGIN_CONFIG_ID = process.env.META_LOGIN_CONFIG_ID || "";
 const TOKEN_KEY_TEXT = process.env.OAUTH_TOKEN_ENCRYPTION_KEY || "";
 function tokenKey() {
   let key;
@@ -620,8 +621,8 @@ const OAUTH_PROVIDERS = {
   x: { label:"X", developerUrl:"https://developer.x.com/en/portal/dashboard", client:"X_OAUTH_CLIENT_ID", secret:"X_OAUTH_CLIENT_SECRET", authorize:"https://twitter.com/i/oauth2/authorize", token:"https://api.x.com/2/oauth2/token", scopes:["tweet.read","users.read","offline.access"], auth:"basic", pkce:true },
   reddit: { label:"Reddit", developerUrl:"https://www.reddit.com/prefs/apps", client:"REDDIT_OAUTH_CLIENT_ID", secret:"REDDIT_OAUTH_CLIENT_SECRET", authorize:"https://www.reddit.com/api/v1/authorize", token:"https://www.reddit.com/api/v1/access_token", scopes:["identity","read"], auth:"basic", pkce:true, extra:{duration:"permanent"} },
   youtube: { label:"YouTube / Google", developerUrl:"https://console.cloud.google.com/apis/credentials", client:"GOOGLE_OAUTH_CLIENT_ID", secret:"GOOGLE_OAUTH_CLIENT_SECRET", authorize:"https://accounts.google.com/o/oauth2/v2/auth", token:"https://oauth2.googleapis.com/token", scopes:["https://www.googleapis.com/auth/youtube.readonly"], auth:"body", pkce:true, extra:{access_type:"offline",prompt:"select_account"} },
-  facebook: { label:"Facebook", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:["public_profile","pages_show_list","pages_read_engagement"], auth:"body", pkce:false },
-  instagram: { label:"Instagram", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:["instagram_basic","instagram_manage_comments"], auth:"body", pkce:false },
+  facebook: { label:"Facebook", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
+  instagram: { label:"Instagram", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
   threads: { label:"Threads", developerUrl:"https://developers.facebook.com/apps/", client:"THREADS_APP_ID", secret:"THREADS_APP_SECRET", authorize:"https://threads.net/oauth/authorize", token:"https://graph.threads.net/oauth/access_token", scopes:["threads_basic","threads_read_replies"], auth:"body", pkce:false },
   tiktok: { label:"TikTok", developerUrl:"https://developers.tiktok.com/", client:"TIKTOK_CLIENT_KEY", secret:"TIKTOK_CLIENT_SECRET", authorize:"https://www.tiktok.com/v2/auth/authorize/", token:"https://open.tiktokapis.com/v2/oauth/token/", scopes:["user.info.basic","video.list"], auth:"body", pkce:true },
   linkedin: { label:"LinkedIn", developerUrl:"https://www.linkedin.com/developers/apps", client:"LINKEDIN_CLIENT_ID", secret:"LINKEDIN_CLIENT_SECRET", authorize:"https://www.linkedin.com/oauth/v2/authorization", token:"https://www.linkedin.com/oauth/v2/accessToken", scopes:["openid","profile"], auth:"body", pkce:true },
@@ -633,11 +634,12 @@ function oauthRedirectUri() {
 }
 function configuredOAuthProviders() {
   return Object.entries(OAUTH_PROVIDERS).map(([id,p]) => ({
-    id, label:p.label, developerUrl:p.developerUrl, configured:Boolean(process.env[p.client] && (p.auth!=="basic" || process.env[p.secret])),
+    id, label:p.label, developerUrl:p.developerUrl, configured:Boolean(process.env[p.client] && (!p.secret || process.env[p.secret]) && (!p.businessLogin || META_LOGIN_CONFIG_ID)),
     connected:false, scopes:p.scopes,
-    note: id==="x" ? "API read access may require a paid X developer entitlement; no paid plan will be activated." :
+    note: p.businessLogin ? "Uses the saved Facebook Login for Business configuration; requested permissions are controlled by Meta and access is subject to approval." :
+      id==="x" ? "API read access may require a paid X developer entitlement; no paid plan will be activated." :
       id==="linkedin" ? "Basic identity scopes only; broader organisation/member content requires LinkedIn approval." :
-      ["facebook","instagram","threads","tiktok"].includes(id) ? "Provider app review and permission approval may be required." :
+      ["threads","tiktok"].includes(id) ? "Provider app review and permission approval may be required." :
       "Access is subject to the provider's free API quota, app approval and current terms."
   }));
 }
@@ -666,7 +668,8 @@ app.post("/v1/auth/connect/:provider", dbRequired, adminRequired, async (req,res
   try {
     const provider=String(req.params.provider||"").toLowerCase(), p=OAUTH_PROVIDERS[provider];
     if(!p)return res.status(404).json({error:"unsupported_oauth_provider"});
-    if(!process.env[p.client] || (p.auth==="basic" && !process.env[p.secret])) return res.status(503).json({error:"provider_oauth_app_not_configured",required:[p.client,...(p.auth==="basic"?[p.secret]:[])]});
+    const required=[p.client,...(p.secret?[p.secret]:[]),...(p.businessLogin?["META_LOGIN_CONFIG_ID"]:[])];
+    if(required.some(key=>!process.env[key])) return res.status(503).json({error:"provider_oauth_app_not_configured",required:required.filter(key=>!process.env[key])});
     if(!tokenKey())return res.status(503).json({error:"oauth_encryption_key_not_configured"});
     const redirectUri=oauthRedirectUri();
     const state=crypto.randomBytes(32).toString("base64url");
@@ -675,7 +678,9 @@ app.post("/v1/auth/connect/:provider", dbRequired, adminRequired, async (req,res
     await pool.query("DELETE FROM oauth_states WHERE expires_at < NOW()");
     await pool.query("INSERT INTO oauth_states(state_hash,provider,code_verifier_ciphertext,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '10 minutes')",[crypto.createHash("sha256").update(state).digest("hex"),provider,encryptSecret(verifier)]);
     const url=new URL(p.authorize);
-    const params={response_type:"code",client_id:process.env[p.client],redirect_uri:redirectUri,scope:p.scopes.join(" "),state};
+    const params={response_type:"code",client_id:process.env[p.client],redirect_uri:redirectUri,state};
+    if(p.businessLogin){params.config_id=META_LOGIN_CONFIG_ID;params.override_default_response_type="true";}
+    else if(p.scopes.length)params.scope=p.scopes.join(" ");
     if(p.pkce){params.code_challenge=challenge;params.code_challenge_method="S256";}
     if(p.extra)Object.assign(params,p.extra);
     if(provider==="tiktok")params.client_key=process.env[p.client];
