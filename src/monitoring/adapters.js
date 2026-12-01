@@ -52,7 +52,7 @@ async function reddit(oauthAccessToken) {
   const posts = [];
   for (const child of (search.data?.children || [])) {
     const p = child.data || {};
-    const text = [p.title,p.selftext].filter(Boolean).join("\n");
+    const text = [p.title,p.selftext].filter(Boolean).join("\\n");
     if (!exactAnchor(text)) continue;
     const permalink = p.permalink ? "https://www.reddit.com" + p.permalink : "";
     const replies = [];
@@ -85,7 +85,7 @@ async function youtube(oauthAccessToken) {
   for (const item of (search.items || [])) {
     const id=item.id?.videoId, s=item.snippet || {};
     if (!id) continue;
-    const text=[s.title,s.description].filter(Boolean).join("\n");
+    const text=[s.title,s.description].filter(Boolean).join("\\n");
     if (!exactAnchor(text)) continue;
     const replies=[];
     try {
