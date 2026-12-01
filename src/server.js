@@ -275,7 +275,7 @@ async function runConfiguredAdapter(name) {
 }
 async function syncConfiguredAdapters() {
   const results=[];
-  for(const name of ["reddit","youtube","facebook","instagram","mastodon","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
+  for(const name of ["youtube","facebook","instagram","news_rss"]) results.push(await runConfiguredAdapter(name));
   return results;
 }
 
@@ -305,59 +305,14 @@ async function syncPublicSources() {
   if (!pool || sourceSyncBusy) return;
   sourceSyncBusy = true;
   try {
-    await withCollectionRun("bluesky","search",async()=>{
-      const url="https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+encodeURIComponent("Sarafadeen")+"&limit=100";
-      const response=await fetch(url,{signal:AbortSignal.timeout(8000),headers:{Accept:"application/json"}});
-      if(!response.ok){const error=new Error("bluesky_http_"+response.status);error.status=response.status;throw error;}
-      const data=await response.json();
-      let threadBudget=2,postsSeen=0,repliesSeen=0;
-      for(const item of (data.posts||[])){
-        const uri=item.uri||"",rkey=uri.split("/").pop();
-        const rootId=await storeSocialPost({
-          platform:"bluesky",externalId:uri,
-          postUrl:"https://bsky.app/profile/"+encodeURIComponent(item.author?.handle||item.author?.did||"")+"/post/"+encodeURIComponent(rkey),
-          authorHandle:item.author?.handle||"",postText:item.record?.text||"",
-          publishedAt:item.record?.createdAt||item.indexedAt
-        });
-        if(rootId){
-          postsSeen++;
-          if(threadBudget>0&&Number(item.replyCount||0)>0){
-            repliesSeen+=await syncBlueskyThread(uri,rootId);
-            threadBudget--;
-          }
-        }
-      }
-      return {postsSeen,repliesSeen,note:"Bluesky public search and up to two new reply threads per collection cycle; thread depth is capped at six."};
-    });
-    await withCollectionRun("x","search",async()=>{
-      const xAccessToken=await getOAuthAccessToken("x");
-      const bearer=xAccessToken||process.env.X_BEARER_TOKEN;
-      if(!bearer)return {configured:false,note:"Connect X through OAuth or configure X_BEARER_TOKEN. Read access may require a paid developer entitlement."};
-      const params=new URLSearchParams({query:"Sarafadeen",max_results:"100","tweet.fields":"created_at,author_id","expansions":"author_id","user.fields":"username"});
-      const response=await fetch("https://api.x.com/2/tweets/search/recent?"+params.toString(),{
-        signal:AbortSignal.timeout(8000),headers:{Authorization:"Bearer "+bearer,Accept:"application/json"}
-      });
-      if(!response.ok){const error=new Error("x_http_"+response.status);error.status=response.status;throw error;}
-      const data=await response.json(),authors=new Map((data.includes?.users||[]).map(user=>[user.id,user.username]));
-      let postsSeen=0;
-      for(const post of (data.data||[])){
-        const handle=authors.get(post.author_id)||"";
-        const id=await storeSocialPost({
-          platform:"x",externalId:post.id,
-          postUrl:"https://x.com/"+encodeURIComponent(handle||"i")+"/status/"+encodeURIComponent(post.id),
-          authorHandle:handle?"@"+handle:"",postText:post.text||"",publishedAt:post.created_at
-        });
-        if(id)postsSeen++;
-      }
-      return {postsSeen,note:"X recent-search API only; conversation and reply access depend on the account's granted API tier."};
-    });
     await syncConfiguredAdapters();
-  } catch(error) {
+  } catch (error) {
     console.warn(JSON.stringify({level:"warn",source:"public_source_sync",message:error.message}));
   } finally {
-    sourceSyncBusy=false;
+    sourceSyncBusy = false;
   }
 }
+
 
 app.get("/v1/monitoring/scope", (req, res) => {
   res.set("Cache-Control", "public, max-age=300");
