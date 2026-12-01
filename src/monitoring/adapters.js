@@ -28,10 +28,14 @@ function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
 
 const OYO_LOCAL_RELEVANCE = /\b(?:Oyo\s+State|Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
+  const value=String(text || "");
   let host = "";
   try { host = new URL(feedUrl).hostname.toLowerCase(); } catch {}
   const officialOyoFeed = host === "oyostate.gov.ng" || host.endsWith(".oyostate.gov.ng");
-  return exactAnchor(text) || officialOyoFeed || OYO_LOCAL_RELEVANCE.test(String(text || ""));
+  const explicitOyoPlace = /\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
+  const roadNameOnly = /\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value) && !explicitOyoPlace;
+  if (roadNameOnly && !exactAnchor(value)) return false;
+  return exactAnchor(value) || officialOyoFeed || OYO_LOCAL_RELEVANCE.test(value);
 }
 
 async function reddit(oauthAccessToken) {
