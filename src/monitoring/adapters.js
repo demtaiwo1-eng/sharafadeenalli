@@ -3,12 +3,22 @@ const DEFAULT_QUERY = '"Sarafadeen" OR "Sarafadeen Alli"';
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(options.timeoutMs || 12000) });
+  const body = await response.text();
   if (!response.ok) {
-    const error = new Error("provider_http_" + response.status);
+    let providerCode = "";
+    try {
+      const payload = JSON.parse(body);
+      const detail = payload.error || payload;
+      providerCode = detail.errors?.[0]?.reason || detail.code || detail.error_subcode || detail.type || "";
+    } catch {}
+    const safeCode = String(providerCode).replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
+    const error = new Error("provider_http_" + response.status + (safeCode ? "_" + safeCode : ""));
     error.status = response.status;
+    error.providerCode = safeCode || null;
     throw error;
   }
-  return response.json();
+  try { return JSON.parse(body); }
+  catch { throw new Error("provider_non_json_response"); }
 }
 function cleanHtml(value = "") {
   return String(value).replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -105,6 +115,52 @@ async function youtube(oauthAccessToken) {
   return { configured:true, posts, note:"YouTube Data API search and commentThreads; API quota and comment availability apply." };
 }
 
+function metaGraphUrl(path, params = {}) {
+  const url=new URL("https://graph.facebook.com/v22.0/"+String(path).replace(/^\\//,""));
+  for(const [key,value] of Object.entries(params)) if(value!==undefined && value!==null) url.searchParams.set(key,String(value));
+  return url.toString();
+}
+async function metaPages(userAccessToken, includeInstagram = false) {
+  const fields=includeInstagram ? "id,name,access_token,instagram_business_account" : "id,name,access_token";
+  const result=await fetchJson(metaGraphUrl("me/accounts",{fields,limit:100,access_token:userAccessToken}));
+  return Array.isArray(result.data) ? result.data : [];
+}
+async function facebook(oauthAccessToken) {
+  if(!oauthAccessToken) return {configured:false,posts:[],note:"Connect Facebook through the official Login for Business consent screen first."};
+  const pages=await metaPages(oauthAccessToken,false);
+  const posts=[];
+  for(const page of pages.slice(0,20)) {
+    if(!page.id || !page.access_token) continue;
+    const result=await fetchJson(metaGraphUrl(page.id+"/posts",{
+      fields:"id,message,permalink_url,created_time,from",limit:50,access_token:page.access_token
+    }));
+    for(const post of result.data || []) {
+      const text=String(post.message || "");
+      if(!text || !post.permalink_url || !post.created_time || !isOyoNewsItem(text,post.permalink_url)) continue;
+      posts.push({id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true});
+    }
+  }
+  return {configured:true,posts,note:"Reads Oyo-relevant posts from Facebook Pages the connected account can administer. Does not read private profiles, visitor posts or unrelated public feeds."};
+}
+async function instagram(oauthAccessToken) {
+  if(!oauthAccessToken) return {configured:false,posts:[],note:"Connect Facebook Login for Business first and authorize access to a linked Instagram professional account."};
+  const pages=await metaPages(oauthAccessToken,true);
+  const posts=[];
+  for(const page of pages.slice(0,20)) {
+    const instagramId=page.instagram_business_account?.id;
+    if(!instagramId || !page.access_token) continue;
+    const result=await fetchJson(metaGraphUrl(instagramId+"/media",{
+      fields:"id,caption,media_type,permalink,timestamp,username",limit:50,access_token:page.access_token
+    }));
+    for(const media of result.data || []) {
+      const text=String(media.caption || "");
+      if(!text || !media.permalink || !media.timestamp || !isOyoNewsItem(text,media.permalink)) continue;
+      posts.push({id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true});
+    }
+  }
+  return {configured:true,posts,note:"Reads Oyo-relevant media captions from linked Instagram professional accounts authorised through the connected Facebook Page. Comments and private content are not collected."};
+}
+
 async function mastodon(oauthAccessToken) {
   const instance=String(process.env.MASTODON_INSTANCE_URL || "").replace(/\/$/,"");
   if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
@@ -171,7 +227,7 @@ async function gdelt() {
 }
 
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }
