@@ -26,7 +26,7 @@ function xmlValue(block, names) {
 }
 function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
 
-const OYO_LOCAL_RELEVANCE = /\\b(?:Oyo\\s+State|Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\\s+Ire|Ona\\s+Ara|Oyo\\s+(?:North|South|Central|East|West))\\b/i;
+const OYO_LOCAL_RELEVANCE = /\b(?:Oyo\s+State|Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
   let host = "";
   try { host = new URL(feedUrl).hostname.toLowerCase(); } catch {}
@@ -52,7 +52,7 @@ async function reddit(oauthAccessToken) {
   const posts = [];
   for (const child of (search.data?.children || [])) {
     const p = child.data || {};
-    const text = [p.title,p.selftext].filter(Boolean).join("\\n");
+    const text = [p.title,p.selftext].filter(Boolean).join("\n");
     if (!exactAnchor(text)) continue;
     const permalink = p.permalink ? "https://www.reddit.com" + p.permalink : "";
     const replies = [];
@@ -85,7 +85,7 @@ async function youtube(oauthAccessToken) {
   for (const item of (search.items || [])) {
     const id=item.id?.videoId, s=item.snippet || {};
     if (!id) continue;
-    const text=[s.title,s.description].filter(Boolean).join("\\n");
+    const text=[s.title,s.description].filter(Boolean).join("\n");
     if (!exactAnchor(text)) continue;
     const replies=[];
     try {
@@ -121,14 +121,14 @@ async function rss() {
       const response=await fetch(url, { headers:{ Accept:"application/atom+xml, application/rss+xml, application/xml, text/xml" }, signal:AbortSignal.timeout(12000) });
       if (!response.ok) continue;
       const xml=await response.text();
-      const blocks=[...xml.matchAll(/<(item|entry)\\b[^>]*>([\\s\\S]*?)<\\/\\1>/gi)];
+      const blocks=[...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)];
       for (const match of blocks) {
         const block=match[2];
         const title=xmlValue(block,["title"]);
         const description=xmlValue(block,["description","summary","content"]);
-        const text=[title,description].filter(Boolean).join("\\n");
+        const text=[title,description].filter(Boolean).join("\n");
         if (!isOyoNewsItem(text, url.href)) continue;
-        const linkMatch=block.match(/<link(?:\\s+[^>]*)?href=["']([^"']+)["'][^>]*\\/?\\s*>|<link[^>]*>(https?:[^<]+)<\\/link>/i);
+        const linkMatch=block.match(/<link(?:\s+[^>]*)?href=["']([^"']+)["'][^>]*\/?\s*>|<link[^>]*>(https?:[^<]+)<\/link>/i);
         const link=linkMatch?.[1] || linkMatch?.[2] || xmlValue(block,["guid","id"]);
         const date=xmlValue(block,["pubDate","published","updated","dc:date"]);
         const publishedMs=date ? Date.parse(date) : NaN;
