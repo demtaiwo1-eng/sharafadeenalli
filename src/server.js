@@ -7,6 +7,7 @@ const webpush = require("web-push");
 const { getIntegrationCatalog } = require("./integrations/catalog");
 const { MONITORING_SCOPE } = require("./config/monitoring-scope");
 const { aggregatePosts, buildReport } = require("./analytics/engine");
+const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
 
 const app = express();
@@ -435,6 +436,43 @@ app.get("/v1/monitoring/analytics", dbRequired, async (req, res, next) => {
     res.set("Cache-Control", "no-store");
     res.json({ ...report, generatedAt: new Date().toISOString() });
   } catch (error) { next(error); }
+});
+
+app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
+  try {
+    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),90);
+    const [postResult,hashtagResult,commentResult]=await Promise.all([
+      pool.query(
+        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND sp.verification_status <> 'excluded' GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
+        [days]
+      ),
+      pool.query(
+        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id WHERE pk.term_type='hashtag' AND (sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
+        [days]
+      ),
+      pool.query(
+        "SELECT st.id, st.root_post_id AS \"rootPostId\", st.platform, st.content AS text, st.published_at AS \"publishedAt\" FROM social_threads st JOIN social_posts sp ON sp.id=st.root_post_id WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) ORDER BY st.published_at DESC NULLS LAST LIMIT 5000",
+        [days]
+      )
+    ]);
+    const commentsByPost=new Map();
+    const commentRows=commentResult.rows;
+    for(const comment of commentRows){
+      const key=String(comment.rootPostId);
+      const current=commentsByPost.get(key)||{count:0,questions:0};
+      current.count++;
+      if(/[?？]|\\b(what|when|where|why|how|who|which|can|could|does|do|is|are)\\b/i.test(String(comment.text||"")))current.questions++;
+      commentsByPost.set(key,current);
+    }
+    const posts=postResult.rows.map(post=>{
+      const counts=commentsByPost.get(String(post.id))||{count:Number(post.commentCount)||0,questions:0};
+      return {...post,commentCount:counts.count,questionCount:counts.questions};
+    });
+    const commentThemes=aggregatePosts(commentRows).issueMap;
+    const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days});
+    res.set("Cache-Control","no-store");
+    res.json(report);
+  }catch(error){next(error);}
 });
 
 app.post("/v1/admin/analytics/reports", dbRequired, adminRequired, async (req, res, next) => {
