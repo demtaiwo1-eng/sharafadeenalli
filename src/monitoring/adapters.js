@@ -105,28 +105,42 @@ async function reddit(oauthAccessToken) {
 
 async function youtube(oauthAccessToken) {
   const key=process.env.YOUTUBE_API_KEY;
-  if (!key && !oauthAccessToken) return { configured:false, posts:[], note:"Connect YouTube with Google OAuth or configure YOUTUBE_API_KEY." };
+  if(!key && !oauthAccessToken) return {configured:false,posts:[],note:"Connect YouTube with Google OAuth or configure YOUTUBE_API_KEY.",diagnostics:{tokenAvailable:false}};
   const headers=oauthAccessToken?{Authorization:"Bearer "+oauthAccessToken}:{};
   const keyParam=oauthAccessToken?"":"&key="+encodeURIComponent(key);
-  const search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q=" + encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
+  const search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
+  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0};
   const posts=[];
-  for (const item of (search.items || [])) {
-    const id=item.id?.videoId, s=item.snippet || {};
-    if (!id) continue;
+  for(const item of (search.items||[])){
+    const id=item.id?.videoId,s=item.snippet||{};
+    if(!id)continue;
     const text=[s.title,s.description].filter(Boolean).join("\\n");
-    if (!exactAnchor(text)) continue;
+    if(!exactAnchor(text))continue;
+    diagnostics.videosMatchingSubject++;
     const replies=[];
-    try {
-      const comments=await fetchJson("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&videoId=" + encodeURIComponent(id) + "&maxResults=30&textFormat=plainText"+keyParam,{headers});
-      for (const thread of comments.items || []) {
-        const top=thread.snippet?.topLevelComment?.snippet, cid=thread.snippet?.topLevelComment?.id;
-        if (top && cid) replies.push({ id:cid, parentId:id, depth:1, text:top.textDisplay || "", author:top.authorDisplayName || "", url:"https://www.youtube.com/watch?v="+id+"&lc="+cid, publishedAt:top.publishedAt || null });
-        for (const child of thread.replies?.comments || []) replies.push({ id:child.id, parentId:cid, depth:2, text:child.snippet?.textDisplay || "", author:child.snippet?.authorDisplayName || "", url:"https://www.youtube.com/watch?v="+id+"&lc="+child.id, publishedAt:child.snippet?.publishedAt || null });
+    // Bound comment reads to ten matching videos per collection cycle.
+    if(diagnostics.commentVideosChecked<10){
+      diagnostics.commentVideosChecked++;
+      try{
+        const comments=await fetchJson("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&videoId="+encodeURIComponent(id)+"&maxResults=30&textFormat=plainText"+keyParam,{headers});
+        for(const thread of comments.items||[]){
+          const top=thread.snippet?.topLevelComment?.snippet,cid=thread.snippet?.topLevelComment?.id;
+          if(top&&cid)replies.push({id:cid,parentId:id,depth:1,text:top.textDisplay||"",author:"",url:"https://www.youtube.com/watch?v="+id+"&lc="+cid,publishedAt:top.publishedAt||null});
+          for(const child of thread.replies?.comments||[])replies.push({id:child.id,parentId:cid,depth:2,text:child.snippet?.textDisplay||"",author:"",url:"https://www.youtube.com/watch?v="+id+"&lc="+child.id,publishedAt:child.snippet?.publishedAt||null});
+        }
+        diagnostics.commentsReturned+=replies.length;
+      }catch(error){
+        diagnostics.commentFetchErrors++;
+        diagnostics.lastCommentError={
+          httpStatus:Number(error.status)||null,
+          providerCode:error.providerCode||null,
+          message:String(error.message||"youtube_comment_fetch_failed").slice(0,180)
+        };
       }
-    } catch {}
-    posts.push({ id, text, url:"https://www.youtube.com/watch?v="+id, author:s.channelTitle || "", publishedAt:s.publishedAt || null, replies });
+    }
+    posts.push({id,text,url:"https://www.youtube.com/watch?v="+id,author:s.channelTitle||"",publishedAt:s.publishedAt||null,replies});
   }
-  return { configured:true, posts, note:"YouTube Data API search and commentThreads; API quota and comment availability apply." };
+  return {configured:true,posts,diagnostics,note:"YouTube Data API search and commentThreads. Up to 30 comments are read for at most 10 matching videos per collection run. Commenter identities are not stored; API quota, disabled comments and provider access apply."};
 }
 
 function metaGraphUrl(path, params = {}) {
