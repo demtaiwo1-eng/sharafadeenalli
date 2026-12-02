@@ -6,6 +6,8 @@ async function fetchJson(url, options = {}) {
   const body = await response.text();
   if (!response.ok) {
     let providerCode = "";
+    const error = new Error("provider_http_" + response.status);
+    error.status = response.status;
     try {
       const payload = JSON.parse(body);
       const detail = payload.error || payload;
@@ -15,8 +17,7 @@ async function fetchJson(url, options = {}) {
       error.providerMessage = String(detail.message || "").replace(/[\r\n\t]+/g, " ").slice(0, 240) || null;
     } catch {}
     const safeCode = String(providerCode).replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
-    const error = new Error("provider_http_" + response.status + (safeCode ? "_" + safeCode : ""));
-    error.status = response.status;
+    error.message = "provider_http_" + response.status + (safeCode ? "_" + safeCode : "");
     error.providerCode = safeCode || null;
     throw error;
   }
