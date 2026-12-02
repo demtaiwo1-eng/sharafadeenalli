@@ -496,9 +496,11 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
     res.json({
       providers:result.rows.map(row=>{
         let diagnostics=null;
+        let coverageNote=String(row.coverage_note || "").slice(0,500);
         if(["facebook","instagram","youtube"].includes(row.platform)) {
           try {
             const parsed=JSON.parse(row.coverage_note || "{}");
+            coverageNote=String(parsed.adapterNote || "").slice(0,500);
             const d=parsed.diagnostics || null;
             if(d) diagnostics={
               identityValidated:Boolean(d.identityValidated),
@@ -541,7 +543,7 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
         return {
           platform:row.platform, collectionType:row.collection_type, lastStartedAt:row.started_at,
           lastFinishedAt:row.finished_at, status:row.status, postsSeen:row.posts_seen,
-          repliesSeen:row.replies_seen, errors:row.errors_count, diagnostics
+          repliesSeen:row.replies_seen, errors:row.errors_count, diagnostics, coverageNote
         };
       }),
       note:"Coverage reflects the latest recorded run for each configured adapter, not proof of exhaustive platform coverage.",
