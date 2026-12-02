@@ -307,10 +307,16 @@ async function gdelt() {
     timespan: "3m",
     sort: "DateDesc"
   });
-  const response = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + params.toString(), {
-    headers: { Accept: "application/json", "User-Agent": "OyoPublicDiscourseMonitor/1.0" },
-    signal: AbortSignal.timeout(25000)
-  });
+  let response;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    response = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + params.toString(), {
+      headers: { Accept: "application/json", "User-Agent": "OyoPublicDiscourseMonitor/1.0" },
+      signal: AbortSignal.timeout(25000)
+    });
+    if (response.status !== 429 || attempt === 2) break;
+    // GDELT asks clients to keep requests at least five seconds apart.
+    await new Promise(resolve => setTimeout(resolve, 6500 * (attempt + 1)));
+  }
   if (!response.ok) { const error = new Error("gdelt_http_" + response.status); error.status = response.status; throw error; }
   if (!(response.headers.get("content-type") || "").includes("json")) throw new Error("gdelt_non_json_response");
   const data = await response.json();
