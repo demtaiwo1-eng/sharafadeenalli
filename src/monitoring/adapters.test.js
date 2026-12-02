@@ -54,6 +54,16 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
 
   global.fetch = async (input) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith("/me")) {
+      return new Response(JSON.stringify({ id:"user-1", name:"Test Meta User" }), { status:200, headers:{ "content-type":"application/json" } });
+    }
+    if (url.pathname.endsWith("/me/permissions")) {
+      return new Response(JSON.stringify({ data:[
+        { permission:"pages_show_list", status:"granted" },
+        { permission:"pages_read_engagement", status:"granted" },
+        { permission:"instagram_basic", status:"granted" }
+      ]}), { status:200, headers:{ "content-type":"application/json" } });
+    }
     if (url.pathname.endsWith("/me/accounts")) {
       return new Response(JSON.stringify({ data: [{
         id: "page-1",
@@ -84,7 +94,14 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
   assert.equal(facebook.posts.length, 1);
   assert.equal(facebook.posts[0].id, "fb-1");
   assert.equal(facebook.posts[0].author, "Oyo Public Page");
+  assert.equal(facebook.diagnostics.identityValidated, true);
+  assert.equal(facebook.diagnostics.pagesFound, 1);
+  assert.equal(facebook.diagnostics.apiPostsReturned, 2);
+  assert.deepEqual(facebook.diagnostics.missingPermissions, []);
   assert.equal(instagram.posts.length, 1);
   assert.equal(instagram.posts[0].id, "ig-1-post");
   assert.equal(instagram.posts[0].author, "oyo_public");
+  assert.equal(instagram.diagnostics.linkedInstagramAccounts, 1);
+  assert.equal(instagram.diagnostics.mediaReturned, 2);
+  assert.deepEqual(instagram.diagnostics.missingPermissions, []);
 });

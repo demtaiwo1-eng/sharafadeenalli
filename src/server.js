@@ -249,6 +249,7 @@ async function runConfiguredAdapter(name) {
     const oauthToken=await getOAuthAccessToken(name);
     const result=await runAdapter(name,{accessToken:oauthToken});
     note=result.note || "";
+    const metaDiagnostics = ["facebook","instagram"].includes(name) ? (result.diagnostics || null) : null;
     for(const item of result.posts || []) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
@@ -261,6 +262,14 @@ async function runConfiguredAdapter(name) {
       }
     }
     if(!result.configured) status="partial";
+    if(metaDiagnostics) {
+      const providerErrors = Number(metaDiagnostics.pagesWithErrors || metaDiagnostics.accountsWithErrors || 0);
+      errors += providerErrors;
+      const hasMetaErrors = Boolean(metaDiagnostics.errorClass || providerErrors);
+      const hasMissingAccess = Boolean(metaDiagnostics.missingPermissions?.length || (name==="facebook" && metaDiagnostics.pagesFound===0) || (name==="instagram" && metaDiagnostics.linkedInstagramAccounts===0));
+      if(hasMetaErrors || hasMissingAccess) status="partial";
+      note=JSON.stringify({adapterNote:note,diagnostics:metaDiagnostics});
+    }
   } catch(error) {
     errors++;
     status=error.status===429 ? "rate_limited" : "failed";
@@ -454,15 +463,50 @@ app.get("/v1/admin/monitoring/collection-runs", dbRequired, adminRequired, async
 app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   try {
     const result=await pool.query(
-      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','news_rss') ORDER BY platform, started_at DESC"
+      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count, coverage_note FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','news_rss') ORDER BY platform, started_at DESC"
     );
     res.set("Cache-Control","no-store");
     res.json({
-      providers:result.rows.map(row=>({
-        platform:row.platform, collectionType:row.collection_type, lastStartedAt:row.started_at,
-        lastFinishedAt:row.finished_at, status:row.status, postsSeen:row.posts_seen,
-        repliesSeen:row.replies_seen, errors:row.errors_count
-      })),
+      providers:result.rows.map(row=>{
+        let diagnostics=null;
+        if(["facebook","instagram"].includes(row.platform)) {
+          try {
+            const parsed=JSON.parse(row.coverage_note || "{}");
+            const d=parsed.diagnostics || null;
+            if(d) diagnostics={
+              identityValidated:Boolean(d.identityValidated),
+              grantedPermissions:d.grantedPermissions || [],
+              missingPermissions:d.missingPermissions || [],
+              pagesFound:d.pagesFound ?? null,
+              pagesChecked:d.pagesChecked ?? null,
+              linkedInstagramAccounts:d.linkedInstagramAccounts ?? null,
+              accountsChecked:d.accountsChecked ?? null,
+              apiPostsReturned:d.apiPostsReturned ?? null,
+              mediaReturned:d.mediaReturned ?? null,
+              postsMatchingOyo:d.postsMatchingOyo ?? null,
+              pagesWithErrors:d.pagesWithErrors ?? null,
+              accountsWithErrors:d.accountsWithErrors ?? null,
+              errorClass:d.errorClass || null,
+              httpStatus:d.httpStatus || null,
+              providerCode:d.providerCode || null,
+              providerType:d.providerType || null,
+              providerSubcode:d.providerSubcode || d.lastGraphError?.providerSubcode || null,
+              graphErrorClass:d.lastGraphError?.errorClass || null,
+              graphHttpStatus:d.lastGraphError?.httpStatus || null,
+              graphProviderCode:d.lastGraphError?.providerCode || null,
+              graphProviderType:d.lastGraphError?.providerType || null,
+              graphProviderSubcode:d.lastGraphError?.providerSubcode || null,
+              pageLimitReached:Boolean(d.pageLimitReached),
+              accountLimitReached:Boolean(d.accountLimitReached)
+            };
+          } catch {}
+        }
+        return {
+          platform:row.platform, collectionType:row.collection_type, lastStartedAt:row.started_at,
+          lastFinishedAt:row.finished_at, status:row.status, postsSeen:row.posts_seen,
+          repliesSeen:row.replies_seen, errors:row.errors_count, diagnostics
+        };
+      }),
       note:"Coverage reflects the latest recorded run for each configured adapter, not proof of exhaustive platform coverage.",
       generatedAt:new Date().toISOString()
     });
