@@ -496,7 +496,7 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
     res.json({
       providers:result.rows.map(row=>{
         let diagnostics=null;
-        if(["facebook","instagram"].includes(row.platform)) {
+        if(["facebook","instagram","youtube"].includes(row.platform)) {
           try {
             const parsed=JSON.parse(row.coverage_note || "{}");
             const d=parsed.diagnostics || null;
@@ -509,7 +509,10 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               commentPostsChecked:d.commentPostsChecked ?? 0,
               commentsReturned:d.commentsReturned ?? 0,
               commentFetchErrors:d.commentFetchErrors ?? 0,
-              lastCommentError:d.lastCommentError ? {errorClass:d.lastCommentError.errorClass,httpStatus:d.lastCommentError.httpStatus,providerCode:d.lastCommentError.providerCode,providerType:d.lastCommentError.providerType,providerSubcode:d.lastCommentError.providerSubcode,providerMessage:d.lastCommentError.providerMessage} : null,
+              lastCommentError:d.lastCommentError ? {errorClass:d.lastCommentError.errorClass,httpStatus:d.lastCommentError.httpStatus,providerCode:d.lastCommentError.providerCode,providerType:d.lastCommentError.providerType,providerSubcode:d.lastCommentError.providerSubcode,providerMessage:d.lastCommentError.providerMessage,message:d.lastCommentError.message} : null,
+              videosReturned:d.videosReturned ?? null,
+              videosMatchingSubject:d.videosMatchingSubject ?? null,
+              commentVideosChecked:d.commentVideosChecked ?? 0,
               pagesFound:d.pagesFound ?? null,
               pagesChecked:d.pagesChecked ?? null,
               linkedInstagramAccounts:d.linkedInstagramAccounts ?? null,
