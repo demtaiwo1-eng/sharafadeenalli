@@ -284,7 +284,7 @@ async function runConfiguredAdapter(name) {
 }
 async function syncConfiguredAdapters() {
   const results=[];
-  for(const name of ["youtube","facebook","instagram","news_rss"]) results.push(await runConfiguredAdapter(name));
+  for(const name of ["youtube","facebook","instagram","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
   return results;
 }
 
@@ -463,7 +463,7 @@ app.get("/v1/admin/monitoring/collection-runs", dbRequired, adminRequired, async
 app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   try {
     const result=await pool.query(
-      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count, coverage_note FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','news_rss') ORDER BY platform, started_at DESC"
+      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count, coverage_note FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','news_rss','gdelt') ORDER BY platform, started_at DESC"
     );
     res.set("Cache-Control","no-store");
     res.json({
@@ -518,7 +518,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
   try {
     const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||30,1),100);
     const result=await pool.query(
-      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\" FROM social_posts WHERE platform IN ('youtube','facebook','instagram','news_rss') AND verification_status <> 'excluded' ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $1",
+      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\" FROM social_posts WHERE platform IN ('youtube','facebook','instagram','news_rss','gdelt') AND verification_status <> 'excluded' ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $1",
       [limit]
     );
     res.set("Cache-Control","no-store");
