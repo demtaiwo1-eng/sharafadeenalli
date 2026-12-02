@@ -341,7 +341,7 @@ async function gdelt() {
   // DOC 2.0 supports an absolute/relative window of up to the latest three months.
   // Search spelling variants together and retain the exact 90-day window locally.
   const params = new URLSearchParams({
-    query: '("Sarafadeen Alli" OR Sarafadeen OR Sharafadeen OR "Senator Alli")',
+    query: '("Sarafadeen Alli" OR "Sharafadeen Alli")',
     mode: "ArtList",
     format: "json",
     maxrecords: "250",
@@ -366,7 +366,7 @@ async function gdelt() {
     const match = String(item.seendate).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     const publishedAt = match ? new Date(Date.UTC(Number(match[1]), Number(match[2])-1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]))).toISOString() : null;
     return { id: item.url, text: String(item.title).slice(0,12000), url: item.url, author: item.domain || item.sourcecountry || "GDELT-indexed publisher", publishedAt, replies: [], queryMatched: true };
-  }).filter(item => item.publishedAt && Date.parse(item.publishedAt) >= cutoff);
+  }).filter(item => item.publishedAt && Date.parse(item.publishedAt) >= cutoff && exactAnchor(item.text));
   return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across Sarafadeen/Sharafadeen name variants. Rolling three-month API window, capped at 250 articles per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
 }
 
