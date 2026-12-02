@@ -105,3 +105,39 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
   assert.equal(instagram.diagnostics.mediaReturned, 2);
   assert.deepEqual(instagram.diagnostics.missingPermissions, []);
 });
+
+
+test("Meta relevance accepts Oyo hashtags and local context without generic Alli false positives", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/me")) return new Response(JSON.stringify({ id:"u1" }), { status:200 });
+    if (url.pathname.endsWith("/me/permissions")) return new Response(JSON.stringify({ data:[
+      { permission:"pages_show_list", status:"granted" },
+      { permission:"pages_read_engagement", status:"granted" },
+      { permission:"instagram_basic", status:"granted" }
+    ]}), { status:200 });
+    if (url.pathname.endsWith("/me/accounts")) return new Response(JSON.stringify({ data:[{
+      id:"page-1", name:"Public Oyo Page", access_token:"page-token", instagram_business_account:{ id:"ig-1" }
+    }]}), { status:200 });
+    if (url.pathname.endsWith("/page-1/posts")) return new Response(JSON.stringify({ data:[
+      { id:"fb-oyo", message:"#Oyo community infrastructure update", permalink_url:"https://www.facebook.com/page/posts/oyo", created_time:"2026-12-02T10:00:00+0000" },
+      { id:"fb-alli", message:"#Alli public meeting in Ibadan", permalink_url:"https://www.facebook.com/page/posts/alli", created_time:"2026-12-02T10:01:00+0000" },
+      { id:"fb-noise", message:"#Alli fashion trend discussion", permalink_url:"https://www.facebook.com/page/posts/noise", created_time:"2026-12-02T10:02:00+0000" },
+      { id:"fb-name", message:"Senator Sharafadeen Alli statement", permalink_url:"https://www.facebook.com/page/posts/name", created_time:"2026-12-02T10:03:00+0000" },
+      { id:"fb-road", message:"#Alli roadworks on Lagos-Ibadan Expressway", permalink_url:"https://www.facebook.com/page/posts/road", created_time:"2026-12-02T10:04:00+0000" }
+    ]}), { status:200 });
+    if (url.pathname.endsWith("/ig-1/media")) return new Response(JSON.stringify({ data:[
+      { id:"ig-oyo", caption:"#Oyo #Ibadan public service update", permalink:"https://www.instagram.com/p/oyo/", timestamp:"2026-12-02T10:00:00+0000", username:"public_oyo" },
+      { id:"ig-noise", caption:"#Alli fashion and lifestyle", permalink:"https://www.instagram.com/p/noise/", timestamp:"2026-12-02T10:01:00+0000", username:"public_oyo" }
+    ]}), { status:200 });
+    throw new Error("unexpected_graph_api_path");
+  };
+  const fb = await runAdapter("facebook", { accessToken:"user-token" });
+  const ig = await runAdapter("instagram", { accessToken:"user-token" });
+  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-oyo","fb-alli","fb-name"]);
+  assert.deepEqual(ig.posts.map(post=>post.id), ["ig-oyo"]);
+  assert.equal(fb.diagnostics.postsMatchingOyo, 3);
+  assert.equal(ig.diagnostics.mediaMatchingOyo, 1);
+});
