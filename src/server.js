@@ -483,6 +483,7 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               accountsChecked:d.accountsChecked ?? null,
               apiPostsReturned:d.apiPostsReturned ?? null,
               mediaReturned:d.mediaReturned ?? null,
+              mediaMatchingOyo:d.mediaMatchingOyo ?? null,
               postsMatchingOyo:d.postsMatchingOyo ?? null,
               pagesWithErrors:d.pagesWithErrors ?? null,
               accountsWithErrors:d.accountsWithErrors ?? null,
