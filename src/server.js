@@ -124,8 +124,15 @@ async function storeSocialPost({ platform, externalId, postUrl, authorHandle, po
   if (result.rowCount === 1) {
     await indexPostTerms(result.rows[0].id, platform, postText);
     void notifyPushSubscribers({ postText, postUrl });
+    return result.rows[0].id;
   }
-  return result.rows[0]?.id || null;
+  // Existing parent posts must still be resolvable so later collection cycles
+  // can attach newly published replies to the original post.
+  const existing = await pool.query(
+    "SELECT id FROM social_posts WHERE platform=$1 AND external_id=$2 LIMIT 1",
+    [platform, externalId]
+  );
+  return existing.rows[0]?.id || null;
 }
 let keywordBackfillBusy = false;
 async function backfillUnindexedPostTerms() {
