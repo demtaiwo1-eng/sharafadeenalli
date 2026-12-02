@@ -108,10 +108,12 @@ async function reddit(oauthAccessToken) {
 async function youtube(oauthAccessToken) {
   const key=process.env.YOUTUBE_API_KEY;
   if(!key && !oauthAccessToken) return {configured:false,posts:[],note:"Connect YouTube with Google OAuth or configure YOUTUBE_API_KEY.",diagnostics:{tokenAvailable:false}};
-  const headers=oauthAccessToken?{Authorization:"Bearer "+oauthAccessToken}:{};
-  const keyParam=oauthAccessToken?"":"&key="+encodeURIComponent(key);
+  // Search and commentThreads are public-data reads: prefer the API key over a broad OAuth token.
+  const useApiKey=Boolean(key);
+  const headers=useApiKey?{}:oauthAccessToken?{Authorization:"Bearer "+oauthAccessToken}:{};
+  const keyParam=useApiKey?"&key="+encodeURIComponent(key):"";
   const search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
-  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0};
+  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0,youtubeAuthMode:useApiKey?"api_key":"oauth",youtubeApiKeyAvailable:useApiKey};
   const posts=[];
   for(const item of (search.items||[])){
     const id=item.id?.videoId,s=item.snippet||{};
@@ -139,6 +141,7 @@ async function youtube(oauthAccessToken) {
           providerReason:error.providerReason||null,
           providerDomain:error.providerDomain||null,
           providerMessage:error.providerMessage||null,
+          recommendedAction:!useApiKey && error.providerReason==="insufficientPermissions" ? "Configure YOUTUBE_API_KEY for public video comments, or reauthorize with the YouTube force-SSL scope if OAuth access is required." : null,
           message:String(error.message||"youtube_comment_fetch_failed").slice(0,180)
         };
       }

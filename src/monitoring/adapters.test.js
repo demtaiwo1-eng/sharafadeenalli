@@ -152,8 +152,10 @@ test("YouTube comment diagnostics preserve the provider's safe 403 reason", asyn
     else process.env.YOUTUBE_API_KEY = originalKey;
   });
   process.env.YOUTUBE_API_KEY = "test-key";
-  global.fetch = async (input) => {
+  global.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
+    assert.equal(url.searchParams.get("key"), "test-key");
+    assert.equal(options.headers?.Authorization, undefined);
     if (url.pathname.endsWith("/youtube/v3/search")) {
       return new Response(JSON.stringify({ items: [{
         id: { videoId: "video-1" },
@@ -179,9 +181,10 @@ test("YouTube comment diagnostics preserve the provider's safe 403 reason", asyn
     throw new Error("unexpected_youtube_api_path");
   };
 
-  const result = await runAdapter("youtube");
+  const result = await runAdapter("youtube", { accessToken: "existing-readonly-oauth-token" });
   assert.equal(result.posts.length, 1);
   assert.equal(result.diagnostics.commentFetchErrors, 1);
+  assert.equal(result.diagnostics.youtubeAuthMode, "api_key");
   assert.equal(result.diagnostics.lastCommentError.httpStatus, 403);
   assert.equal(result.diagnostics.lastCommentError.providerReason, "commentsDisabled");
   assert.equal(result.diagnostics.lastCommentError.providerDomain, "youtube.commentThread");
