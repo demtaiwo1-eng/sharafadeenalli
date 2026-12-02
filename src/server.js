@@ -461,7 +461,8 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
       const key=String(comment.rootPostId);
       const current=commentsByPost.get(key)||{count:0,questions:0};
       current.count++;
-      if(/[?？]|\\b(what|when|where|why|how|who|which|can|could|does|do|is|are)\\b/i.test(String(comment.text||"")))current.questions++;
+      const commentText=String(comment.text||"").toLowerCase();
+      if(/[?？]/.test(commentText) || new RegExp("(^|[^a-z])(what|when|where|why|how|who|which|can|could|does|do|is|are)([^a-z]|$)","i").test(commentText))current.questions++;
       commentsByPost.set(key,current);
     }
     const posts=postResult.rows.map(post=>{
