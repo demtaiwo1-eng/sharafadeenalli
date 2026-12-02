@@ -250,7 +250,7 @@ async function runConfiguredAdapter(name) {
     const oauthToken=await getOAuthAccessToken(name);
     const result=await runAdapter(name,{accessToken:oauthToken});
     note=result.note || "";
-    const metaDiagnostics = ["facebook","instagram"].includes(name) ? (result.diagnostics || null) : null;
+    const providerDiagnostics = ["facebook","instagram","youtube"].includes(name) ? (result.diagnostics || null) : null;
     for(const item of result.posts || []) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
@@ -263,13 +263,13 @@ async function runConfiguredAdapter(name) {
       }
     }
     if(!result.configured) status="partial";
-    if(metaDiagnostics) {
-      const providerErrors = Number(metaDiagnostics.pagesWithErrors || metaDiagnostics.accountsWithErrors || 0);
+    if(providerDiagnostics) {
+      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.commentFetchErrors || 0);
       errors += providerErrors;
-      const hasMetaErrors = Boolean(metaDiagnostics.errorClass || providerErrors);
-      const hasMissingAccess = Boolean(metaDiagnostics.missingPermissions?.length || (name==="facebook" && metaDiagnostics.pagesFound===0) || (name==="instagram" && metaDiagnostics.linkedInstagramAccounts===0));
-      if(hasMetaErrors || hasMissingAccess) status="partial";
-      note=JSON.stringify({adapterNote:note,diagnostics:metaDiagnostics});
+      const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
+      const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
+      if(hasProviderErrors || hasMissingAccess) status="partial";
+      note=JSON.stringify({adapterNote:note,diagnostics:providerDiagnostics});
     }
   } catch(error) {
     errors++;
