@@ -443,7 +443,7 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
     const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),90);
     const [postResult,hashtagResult,commentResult]=await Promise.all([
       pool.query(
-        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND sp.verification_status <> 'excluded' GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
+        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\", COUNT(st.id) FILTER (WHERE position('?' in st.content)>0 OR position('？' in st.content)>0)::int AS \"questionCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND sp.verification_status <> 'excluded' GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
         [days]
       ),
       pool.query(
@@ -455,20 +455,7 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
         [days]
       )
     ]);
-    const commentsByPost=new Map();
-    const commentRows=commentResult.rows;
-    for(const comment of commentRows){
-      const key=String(comment.rootPostId);
-      const current=commentsByPost.get(key)||{count:0,questions:0};
-      current.count++;
-      const commentText=String(comment.text||"").toLowerCase();
-      if(/[?？]/.test(commentText) || new RegExp("(^|[^a-z])(what|when|where|why|how|who|which|can|could|does|do|is|are)([^a-z]|$)","i").test(commentText))current.questions++;
-      commentsByPost.set(key,current);
-    }
-    const posts=postResult.rows.map(post=>{
-      const counts=commentsByPost.get(String(post.id))||{count:Number(post.commentCount)||0,questions:0};
-      return {...post,commentCount:counts.count,questionCount:counts.questions};
-    });
+    const posts=postResult.rows.map(post=>({...post,commentCount:Number(post.commentCount)||0,questionCount:Number(post.questionCount)||0}));
     const commentThemes=aggregatePosts(commentRows).issueMap;
     const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days});
     res.set("Cache-Control","no-store");
