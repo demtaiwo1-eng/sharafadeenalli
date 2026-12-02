@@ -40,16 +40,26 @@ function xmlValue(block, names) {
 }
 function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
 
-const OYO_LOCAL_RELEVANCE = /\b(?:Oyo\s+State|Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
+const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
   const value=String(text || "");
   let host = "";
   try { host = new URL(feedUrl).hostname.toLowerCase(); } catch {}
   const officialOyoFeed = host === "oyostate.gov.ng" || host.endsWith(".oyostate.gov.ng");
-  const explicitOyoPlace = /\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
+  const explicitOyoPlace = OYO_LOCAL_RELEVANCE.test(value);
   const roadNameOnly = /\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value) && !explicitOyoPlace;
   if (roadNameOnly && !exactAnchor(value)) return false;
-  return exactAnchor(value) || officialOyoFeed || OYO_LOCAL_RELEVANCE.test(value);
+  return exactAnchor(value) || officialOyoFeed || explicitOyoPlace;
+}
+function isOyoSocialItem(text) {
+  const value=String(text || "");
+  const localContext=OYO_LOCAL_RELEVANCE.test(value);
+  const namedSubject=exactAnchor(value);
+  const roadNameOnly=/\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value) &&
+    !/\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
+  // #Alli is a common surname: require Oyo location/context to avoid unrelated matches.
+  // A Lagos-Ibadan Expressway mention alone is not sufficient Oyo context.
+  return !roadNameOnly && (namedSubject || localContext);
 }
 
 async function reddit(oauthAccessToken) {
@@ -178,7 +188,7 @@ async function facebook(oauthAccessToken) {
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
-          if(!text || !post.permalink_url || !post.created_time || !isOyoNewsItem(text,post.permalink_url)) continue;
+          if(!text || !post.permalink_url || !post.created_time || !isOyoSocialItem(text)) continue;
           diagnostics.postsMatchingOyo++;
           posts.push({id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true});
         }
@@ -221,7 +231,7 @@ async function instagram(oauthAccessToken) {
         diagnostics.mediaReturned+=mediaItems.length;
         for(const media of mediaItems) {
           const text=String(media.caption || "");
-          if(!text || !media.permalink || !media.timestamp || !isOyoNewsItem(text,media.permalink)) continue;
+          if(!text || !media.permalink || !media.timestamp || !isOyoSocialItem(text)) continue;
           diagnostics.mediaMatchingOyo++;
           posts.push({id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true});
         }
