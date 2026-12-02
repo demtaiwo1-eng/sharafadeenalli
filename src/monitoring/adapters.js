@@ -9,7 +9,10 @@ async function fetchJson(url, options = {}) {
     try {
       const payload = JSON.parse(body);
       const detail = payload.error || payload;
-      providerCode = detail.errors?.[0]?.reason || detail.code || detail.error_subcode || detail.type || "";
+      providerCode = detail.code || detail.error_subcode || detail.type || detail.errors?.[0]?.reason || "";
+      error.providerType = String(detail.type || "").replace(/[^a-z0-9_]/gi, "").slice(0, 60) || null;
+      error.providerSubcode = Number.isFinite(Number(detail.error_subcode)) ? Number(detail.error_subcode) : null;
+      error.providerMessage = String(detail.message || "").replace(/[\r\n\t]+/g, " ").slice(0, 240) || null;
     } catch {}
     const safeCode = String(providerCode).replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
     const error = new Error("provider_http_" + response.status + (safeCode ? "_" + safeCode : ""));
@@ -120,45 +123,116 @@ function metaGraphUrl(path, params = {}) {
   for(const [key,value] of Object.entries(params)) if(value!==undefined && value!==null) url.searchParams.set(key,String(value));
   return url.toString();
 }
+async function metaIdentity(userAccessToken) {
+  return fetchJson(metaGraphUrl("me", { fields:"id,name", access_token:userAccessToken }));
+}
+async function metaPermissions(userAccessToken) {
+  const result=await fetchJson(metaGraphUrl("me/permissions", { access_token:userAccessToken }));
+  return (result.data || []).filter(item=>item.status==="granted").map(item=>item.permission).filter(Boolean);
+}
 async function metaPages(userAccessToken, includeInstagram = false) {
-  const fields=includeInstagram ? "id,name,access_token,instagram_business_account" : "id,name,access_token";
-  const result=await fetchJson(metaGraphUrl("me/accounts",{fields,limit:100,access_token:userAccessToken}));
-  return Array.isArray(result.data) ? result.data : [];
+  const fields=includeInstagram ? "id,name,access_token,instagram_business_account,tasks" : "id,name,access_token,tasks";
+  const pages=[];
+  let url=metaGraphUrl("me/accounts",{fields,limit:100,access_token:userAccessToken});
+  // Follow a bounded number of Graph API pages. Never return or persist paging URLs.
+  for(let page=0;page<5 && url;page++) {
+    const result=await fetchJson(url);
+    if(Array.isArray(result.data)) pages.push(...result.data);
+    url=result.paging?.next || null;
+  }
+  return pages;
+}
+function metaErrorDiagnostic(error) {
+  return {
+    errorClass:error.status===429 ? "rate_limit" : "meta_graph_error",
+    httpStatus:Number(error.status)||null,
+    providerCode:error.providerCode||null,
+    providerType:error.providerType||null,
+    providerSubcode:error.providerSubcode||null,
+    providerMessage:error.providerMessage||error.message||"Meta Graph API request failed"
+  };
 }
 async function facebook(oauthAccessToken) {
-  if(!oauthAccessToken) return {configured:false,posts:[],note:"Connect Facebook through the official Login for Business consent screen first."};
-  const pages=await metaPages(oauthAccessToken,false);
-  const posts=[];
-  for(const page of pages.slice(0,20)) {
-    if(!page.id || !page.access_token) continue;
-    const result=await fetchJson(metaGraphUrl(page.id+"/posts",{
-      fields:"id,message,permalink_url,created_time,from",limit:50,access_token:page.access_token
-    }));
-    for(const post of result.data || []) {
-      const text=String(post.message || "");
-      if(!text || !post.permalink_url || !post.created_time || !isOyoNewsItem(text,post.permalink_url)) continue;
-      posts.push({id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true});
+  if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook OAuth token is available.",diagnostics:{tokenAvailable:false}};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,pagesWithErrors:0};
+  try {
+    const [identity,permissions,pages]=await Promise.all([
+      metaIdentity(oauthAccessToken),
+      metaPermissions(oauthAccessToken),
+      metaPages(oauthAccessToken,false)
+    ]);
+    diagnostics.identityValidated=Boolean(identity?.id);
+    diagnostics.grantedPermissions=permissions;
+    diagnostics.missingPermissions=["pages_show_list","pages_read_engagement"].filter(scope=>!permissions.includes(scope));
+    diagnostics.pagesFound=pages.length;
+    const posts=[];
+    for(const page of pages.slice(0,20)) {
+      if(!page.id || !page.access_token) continue;
+      diagnostics.pagesChecked++;
+      try {
+        const result=await fetchJson(metaGraphUrl(page.id+"/posts",{
+          fields:"id,message,permalink_url,created_time,from",limit:50,access_token:page.access_token
+        }));
+        const pagePosts=result.data || [];
+        diagnostics.apiPostsReturned+=pagePosts.length;
+        for(const post of pagePosts) {
+          const text=String(post.message || "");
+          if(!text || !post.permalink_url || !post.created_time || !isOyoNewsItem(text,post.permalink_url)) continue;
+          diagnostics.postsMatchingOyo++;
+          posts.push({id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true});
+        }
+      } catch(error) {
+        diagnostics.pagesWithErrors++;
+        diagnostics.lastPageError=metaErrorDiagnostic(error);
+      }
     }
+    diagnostics.pageLimitReached=pages.length>20;
+    return {configured:true,posts,diagnostics,note:"Meta identity and permission check completed. Page posts are limited to Pages returned by /me/accounts and the first 20 Pages; private profiles and visitor posts are not accessed."};
+  } catch(error) {
+    return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Facebook diagnostics could not complete; see the safe Meta Graph error fields."};
   }
-  return {configured:true,posts,note:"Reads Oyo-relevant posts from Facebook Pages the connected account can administer. Does not read private profiles, visitor posts or unrelated public feeds."};
 }
 async function instagram(oauthAccessToken) {
-  if(!oauthAccessToken) return {configured:false,posts:[],note:"Connect Facebook Login for Business first and authorize access to a linked Instagram professional account."};
-  const pages=await metaPages(oauthAccessToken,true);
-  const posts=[];
-  for(const page of pages.slice(0,20)) {
-    const instagramId=page.instagram_business_account?.id;
-    if(!instagramId || !page.access_token) continue;
-    const result=await fetchJson(metaGraphUrl(instagramId+"/media",{
-      fields:"id,caption,media_type,permalink,timestamp,username",limit:50,access_token:page.access_token
-    }));
-    for(const media of result.data || []) {
-      const text=String(media.caption || "");
-      if(!text || !media.permalink || !media.timestamp || !isOyoNewsItem(text,media.permalink)) continue;
-      posts.push({id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true});
+  if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook Login for Business OAuth token is available.",diagnostics:{tokenAvailable:false}};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,accountsWithErrors:0};
+  try {
+    const [identity,permissions,pages]=await Promise.all([
+      metaIdentity(oauthAccessToken),
+      metaPermissions(oauthAccessToken),
+      metaPages(oauthAccessToken,true)
+    ]);
+    diagnostics.identityValidated=Boolean(identity?.id);
+    diagnostics.grantedPermissions=permissions;
+    diagnostics.missingPermissions=["pages_show_list","instagram_basic"].filter(scope=>!permissions.includes(scope));
+    diagnostics.pagesFound=pages.length;
+    const linked=pages.filter(page=>page.instagram_business_account?.id && page.access_token);
+    diagnostics.linkedInstagramAccounts=linked.length;
+    const posts=[];
+    for(const page of linked.slice(0,20)) {
+      const instagramId=page.instagram_business_account.id;
+      diagnostics.accountsChecked++;
+      try {
+        const result=await fetchJson(metaGraphUrl(instagramId+"/media",{
+          fields:"id,caption,media_type,permalink,timestamp,username",limit:50,access_token:page.access_token
+        }));
+        const mediaItems=result.data || [];
+        diagnostics.mediaReturned+=mediaItems.length;
+        for(const media of mediaItems) {
+          const text=String(media.caption || "");
+          if(!text || !media.permalink || !media.timestamp || !isOyoNewsItem(text,media.permalink)) continue;
+          diagnostics.mediaMatchingOyo++;
+          posts.push({id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true});
+        }
+      } catch(error) {
+        diagnostics.accountsWithErrors++;
+        diagnostics.lastAccountError=metaErrorDiagnostic(error);
+      }
     }
+    diagnostics.accountLimitReached=linked.length>20;
+    return {configured:true,posts,diagnostics,note:"Instagram diagnostics inspect only professional accounts linked to Pages returned by /me/accounts. Media captions are filtered for Oyo relevance; private content is not collected."};
+  } catch(error) {
+    return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Instagram diagnostics could not complete; see the safe Meta Graph error fields."};
   }
-  return {configured:true,posts,note:"Reads Oyo-relevant media captions from linked Instagram professional accounts authorised through the connected Facebook Page. Comments and private content are not collected."};
 }
 
 async function mastodon(oauthAccessToken) {
