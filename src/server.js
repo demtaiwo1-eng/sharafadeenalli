@@ -80,7 +80,7 @@ let sourceSyncBusy = false;
 const KEYWORD_STOPWORDS = new Set(("a an the and or but if then of to in on at for from by with as is are was were be been being it its this that these those i we you they he she them our your their my me us not no yes do does did have has had can could would should will may might about into over under after before than too very just also so such there here what when where why how who which while per via de la el en ni ati fun si ko mo o".split(/\s+/)));
 function extractTextTerms(value) {
   const text = String(value || "");
-  const hashtags = [...text.matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(m => m[2]);
+  const hashtags = [...text.matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(m => m[2]).filter(tag => /\p{L}/u.test(tag.slice(1)));
   const words = (text.toLocaleLowerCase("en-NG").match(/[\p{L}\p{N}][\p{L}\p{N}'’-]{1,48}/gu) || [])
     .map(word => word.replace(/^['’-]+|['’-]+$/g, ""))
     .filter(word => word.length > 2 && !KEYWORD_STOPWORDS.has(word) && !/^\d+$/.test(word));
@@ -447,7 +447,7 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
         [days]
       ),
       pool.query(
-        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id WHERE pk.term_type='hashtag' AND (sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
+        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id WHERE pk.term_type='hashtag' AND pk.normalized_keyword ~ '[[:alpha:]]' AND (sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
         [days]
       ),
       pool.query(
