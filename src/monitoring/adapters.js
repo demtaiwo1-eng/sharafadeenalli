@@ -112,7 +112,7 @@ async function reddit(oauthAccessToken) {
   return { configured:true, posts, note:"Reddit OAuth search; comment trees are limited to provider-returned comments and a four-level traversal." };
 }
 
-async function youtube(oauthAccessToken) {
+async function youtube(oauthAccessToken, credentials={}) {
   const key=process.env.YOUTUBE_API_KEY;
   if(!key && !oauthAccessToken) return {configured:false,posts:[],note:"Connect YouTube with Google OAuth or configure YOUTUBE_API_KEY.",diagnostics:{tokenAvailable:false}};
   // Search and commentThreads are public-data reads: prefer the API key over a broad OAuth token.
@@ -147,13 +147,12 @@ async function youtube(oauthAccessToken) {
     if(!exactAnchor(text))continue;
     diagnostics.videosMatchingSubject++;
     const replies=[];
-    // Avoid re-reading the same video comments on every scheduled collection.
-    if(skipVideoIds.has(String(id))) {
-      diagnostics.commentVideoIdsSkipped++;
-      continue;
-    }
+    // Keep the post visible in the collection, but avoid re-reading comments
+    // for videos already attempted in the recent collection window.
+    const alreadyAttempted=skipVideoIds.has(String(id));
+    if(alreadyAttempted) diagnostics.commentVideoIdsSkipped++;
     // Bound comment reads to ten matching videos per collection cycle.
-    if(diagnostics.commentVideosChecked<10){
+    if(!alreadyAttempted && diagnostics.commentVideosChecked<10){
       diagnostics.commentVideosChecked++;
       diagnostics.commentVideoIdsAttempted.push(String(id));
       try{
@@ -426,7 +425,7 @@ async function gdelt() {
 }
 
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }
