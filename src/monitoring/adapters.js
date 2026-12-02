@@ -1,4 +1,4 @@
-const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#sarafadeen(?:alli)?|sarafadeen(?:\s+alli)?)(?![\p{L}\p{N}_])/iu;
+const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
 const DEFAULT_QUERY = '"Sarafadeen" OR "Sarafadeen Alli"';
 
 async function fetchJson(url, options = {}) {
