@@ -190,3 +190,44 @@ test("YouTube comment diagnostics preserve the provider's safe 403 reason", asyn
   assert.equal(result.diagnostics.lastCommentError.providerDomain, "youtube.commentThread");
   assert.match(result.diagnostics.lastCommentError.providerMessage, /disabled comments/i);
 });
+
+
+test("YouTube skip ledger forwards attempted IDs and retains posts without refetching comments", async (t) => {
+  const originalFetch = global.fetch;
+  const originalKey = process.env.YOUTUBE_API_KEY;
+  t.after(() => {
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = originalKey;
+  });
+  process.env.YOUTUBE_API_KEY = "test-key";
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/youtube/v3/search")) {
+      return new Response(JSON.stringify({ items: [{
+        id: { videoId: "video-1" },
+        snippet: {
+          title: "Sarafadeen Alli public update",
+          description: "Public information",
+          channelTitle: "Test channel",
+          publishedAt: "2026-12-02T10:00:00Z"
+        }
+      }]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/youtube/v3/commentThreads")) {
+      throw new Error("comment_fetch_should_have_been_skipped");
+    }
+    throw new Error("unexpected_youtube_api_path");
+  };
+
+  const result = await runAdapter("youtube", {
+    accessToken: "existing-readonly-oauth-token",
+    skipVideoIds: ["video-1"]
+  });
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.posts[0].id, "video-1");
+  assert.deepEqual(result.posts[0].replies, []);
+  assert.equal(result.diagnostics.commentVideosChecked, 0);
+  assert.equal(result.diagnostics.commentVideoIdsSkipped, 1);
+  assert.deepEqual(result.diagnostics.commentVideoIdsAttempted, []);
+});
