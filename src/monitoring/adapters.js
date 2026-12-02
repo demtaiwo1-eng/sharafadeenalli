@@ -154,9 +154,11 @@ async function youtube(oauthAccessToken, credentials={}) {
     // Bound comment reads to ten matching videos per collection cycle.
     if(!alreadyAttempted && diagnostics.commentVideosChecked<10){
       diagnostics.commentVideosChecked++;
-      diagnostics.commentVideoIdsAttempted.push(String(id));
       try{
         const comments=await fetchJson("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&videoId="+encodeURIComponent(id)+"&maxResults=30&textFormat=plainText"+keyParam,{headers});
+        // Only successful reads enter the 24-hour skip ledger. Permission and
+        // transient failures remain eligible for retry after credentials recover.
+        diagnostics.commentVideoIdsAttempted.push(String(id));
         for(const thread of comments.items||[]){
           const top=thread.snippet?.topLevelComment?.snippet,cid=thread.snippet?.topLevelComment?.id;
           if(top&&cid)replies.push({id:cid,parentId:id,depth:1,text:top.textDisplay||"",author:"",url:"https://www.youtube.com/watch?v="+id+"&lc="+cid,publishedAt:top.publishedAt||null});
@@ -165,6 +167,9 @@ async function youtube(oauthAccessToken, credentials={}) {
         diagnostics.commentsReturned+=replies.length;
       }catch(error){
         diagnostics.commentFetchErrors++;
+        // Comments-disabled is a permanent per-video outcome; other failures
+        // (especially insufficientPermissions) must not suppress retries.
+        if(error.providerReason==="commentsDisabled") diagnostics.commentVideoIdsAttempted.push(String(id));
         if(error.status===429) noteYouTubeRateLimit();
         diagnostics.lastCommentError={
           httpStatus:Number(error.status)||null,
