@@ -293,6 +293,7 @@ async function runConfiguredAdapter(name) {
       const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
       const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
       if(hasProviderErrors || hasMissingAccess) status="partial";
+      if(name==="youtube" && Number(providerDiagnostics.lastCommentError?.httpStatus)===429) status="rate_limited";
       note=JSON.stringify({adapterNote:note,diagnostics:providerDiagnostics});
     }
   } catch(error) {
