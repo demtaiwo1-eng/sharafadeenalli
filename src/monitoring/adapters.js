@@ -49,7 +49,7 @@ function isOyoNewsItem(text, feedUrl) {
   const explicitOyoPlace = /\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
   const roadNameOnly = /\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value) && !explicitOyoPlace;
   if (roadNameOnly && !exactAnchor(value)) return false;
-  return exactAnchor(value) || officialOyoFeed || explicitOyoPlace;
+  return exactAnchor(value) || officialOyoFeed || OYO_LOCAL_RELEVANCE.test(value);
 }
 function isOyoSocialItem(text) {
   const value=String(text || "");
