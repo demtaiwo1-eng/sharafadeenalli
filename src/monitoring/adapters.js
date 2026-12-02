@@ -297,20 +297,30 @@ async function rss() {
 }
 
 async function gdelt() {
-  const params = new URLSearchParams({ query: '"Sarafadeen Alli" OR Sarafadeen', mode: "ArtList", format: "json", maxrecords: "75", timespan: "7d", sort: "DateDesc" });
+  // DOC 2.0 supports an absolute/relative window of up to the latest three months.
+  // Search spelling variants together and retain the exact 90-day window locally.
+  const params = new URLSearchParams({
+    query: '("Sarafadeen Alli" OR Sarafadeen OR Sharafadeen OR "Senator Alli")',
+    mode: "ArtList",
+    format: "json",
+    maxrecords: "250",
+    timespan: "3m",
+    sort: "DateDesc"
+  });
   const response = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + params.toString(), {
     headers: { Accept: "application/json", "User-Agent": "OyoPublicDiscourseMonitor/1.0" },
-    signal: AbortSignal.timeout(18000)
+    signal: AbortSignal.timeout(25000)
   });
   if (!response.ok) { const error = new Error("gdelt_http_" + response.status); error.status = response.status; throw error; }
   if (!(response.headers.get("content-type") || "").includes("json")) throw new Error("gdelt_non_json_response");
   const data = await response.json();
+  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
   const posts = (data.articles || []).filter(item => item.url && item.title && item.seendate).map(item => {
     const match = String(item.seendate).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     const publishedAt = match ? new Date(Date.UTC(Number(match[1]), Number(match[2])-1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]))).toISOString() : null;
     return { id: item.url, text: String(item.title).slice(0,12000), url: item.url, author: item.domain || item.sourcecountry || "GDELT-indexed publisher", publishedAt, replies: [], queryMatched: true };
-  }).filter(item => item.publishedAt);
-  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 news search; rolling seven-day window, up to 75 articles, no comments/replies. Rate limits apply; not exhaustive." };
+  }).filter(item => item.publishedAt && Date.parse(item.publishedAt) >= cutoff);
+  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across Sarafadeen/Sharafadeen name variants. Rolling three-month API window, capped at 250 articles per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
 }
 
 async function runAdapter(name, credentials={}) {
