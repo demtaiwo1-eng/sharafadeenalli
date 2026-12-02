@@ -231,3 +231,40 @@ test("YouTube skip ledger forwards attempted IDs and retains posts without refet
   assert.equal(result.diagnostics.commentVideoIdsSkipped, 1);
   assert.deepEqual(result.diagnostics.commentVideoIdsAttempted, []);
 });
+
+
+test("YouTube permission failures are not added to the 24-hour skip ledger", async (t) => {
+  const originalFetch = global.fetch;
+  const originalKey = process.env.YOUTUBE_API_KEY;
+  t.after(() => {
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = originalKey;
+  });
+  process.env.YOUTUBE_API_KEY = "test-key";
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/youtube/v3/search")) {
+      return new Response(JSON.stringify({ items: [{
+        id: { videoId: "permission-video" },
+        snippet: {
+          title: "Sarafadeen Alli public update",
+          description: "Public information",
+          channelTitle: "Test channel",
+          publishedAt: "2026-12-02T10:00:00Z"
+        }
+      }]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/youtube/v3/commentThreads")) {
+      return new Response(JSON.stringify({
+        error: { code: 403, message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions", domain: "youtube.commentThread" }] }
+      }), { status: 403, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("unexpected_youtube_api_path");
+  };
+
+  const result = await runAdapter("youtube", { accessToken: "oauth-token" });
+  assert.equal(result.diagnostics.commentFetchErrors, 1);
+  assert.equal(result.diagnostics.lastCommentError.providerReason, "insufficientPermissions");
+  assert.deepEqual(result.diagnostics.commentVideoIdsAttempted, []);
+});
