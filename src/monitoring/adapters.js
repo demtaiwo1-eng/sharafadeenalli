@@ -1,5 +1,12 @@
 const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
 const DEFAULT_QUERY = '"Sarafadeen" OR "Sarafadeen Alli"';
+let youtubeSearchCache = { expiresAt:0, value:null };
+let youtubeBackoffUntil = 0;
+let youtubeBackoffMs = 15 * 60 * 1000;
+function noteYouTubeRateLimit() {
+  youtubeBackoffUntil = Date.now() + youtubeBackoffMs;
+  youtubeBackoffMs = Math.min(youtubeBackoffMs * 2, 6 * 60 * 60 * 1000);
+}
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(options.timeoutMs || 12000) });
@@ -105,15 +112,33 @@ async function reddit(oauthAccessToken) {
   return { configured:true, posts, note:"Reddit OAuth search; comment trees are limited to provider-returned comments and a four-level traversal." };
 }
 
-async function youtube(oauthAccessToken) {
+async function youtube(oauthAccessToken, credentials={}) {
   const key=process.env.YOUTUBE_API_KEY;
   if(!key && !oauthAccessToken) return {configured:false,posts:[],note:"Connect YouTube with Google OAuth or configure YOUTUBE_API_KEY.",diagnostics:{tokenAvailable:false}};
   // Search and commentThreads are public-data reads: prefer the API key over a broad OAuth token.
   const useApiKey=Boolean(key);
   const headers=useApiKey?{}:oauthAccessToken?{Authorization:"Bearer "+oauthAccessToken}:{};
   const keyParam=useApiKey?"&key="+encodeURIComponent(key):"";
-  const search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
-  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0,youtubeAuthMode:useApiKey?"api_key":"oauth",youtubeApiKeyAvailable:useApiKey};
+  if(Date.now()<youtubeBackoffUntil) {
+    const error=new Error("youtube_rate_limit_cooldown");
+    error.status=429;
+    throw error;
+  }
+  let search;
+  if(youtubeSearchCache.expiresAt>Date.now() && youtubeSearchCache.value) {
+    search=youtubeSearchCache.value;
+  } else {
+    try {
+      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
+      youtubeSearchCache={expiresAt:Date.now()+30*60*1000,value:search};
+      youtubeBackoffMs=15*60*1000;
+    } catch(error) {
+      if(error.status===429) noteYouTubeRateLimit();
+      throw error;
+    }
+  }
+  const skipVideoIds=new Set((credentials.skipVideoIds||[]).map(String));
+  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0,commentVideoIdsAttempted:[],commentVideoIdsSkipped:0,youtubeAuthMode:useApiKey?"api_key":"oauth",youtubeApiKeyAvailable:useApiKey};
   const posts=[];
   for(const item of (search.items||[])){
     const id=item.id?.videoId,s=item.snippet||{};
@@ -122,11 +147,18 @@ async function youtube(oauthAccessToken) {
     if(!exactAnchor(text))continue;
     diagnostics.videosMatchingSubject++;
     const replies=[];
+    // Keep the post visible in the collection, but avoid re-reading comments
+    // for videos already attempted in the recent collection window.
+    const alreadyAttempted=skipVideoIds.has(String(id));
+    if(alreadyAttempted) diagnostics.commentVideoIdsSkipped++;
     // Bound comment reads to ten matching videos per collection cycle.
-    if(diagnostics.commentVideosChecked<10){
+    if(!alreadyAttempted && diagnostics.commentVideosChecked<10){
       diagnostics.commentVideosChecked++;
       try{
         const comments=await fetchJson("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&videoId="+encodeURIComponent(id)+"&maxResults=30&textFormat=plainText"+keyParam,{headers});
+        // Only successful reads enter the 24-hour skip ledger. Permission and
+        // transient failures remain eligible for retry after credentials recover.
+        diagnostics.commentVideoIdsAttempted.push(String(id));
         for(const thread of comments.items||[]){
           const top=thread.snippet?.topLevelComment?.snippet,cid=thread.snippet?.topLevelComment?.id;
           if(top&&cid)replies.push({id:cid,parentId:id,depth:1,text:top.textDisplay||"",author:"",url:"https://www.youtube.com/watch?v="+id+"&lc="+cid,publishedAt:top.publishedAt||null});
@@ -135,6 +167,10 @@ async function youtube(oauthAccessToken) {
         diagnostics.commentsReturned+=replies.length;
       }catch(error){
         diagnostics.commentFetchErrors++;
+        // Comments-disabled is a permanent per-video outcome; other failures
+        // (especially insufficientPermissions) must not suppress retries.
+        if(error.providerReason==="commentsDisabled") diagnostics.commentVideoIdsAttempted.push(String(id));
+        if(error.status===429) noteYouTubeRateLimit();
         diagnostics.lastCommentError={
           httpStatus:Number(error.status)||null,
           providerCode:error.providerCode||null,
@@ -144,6 +180,7 @@ async function youtube(oauthAccessToken) {
           recommendedAction:!useApiKey && error.providerReason==="insufficientPermissions" ? "Configure YOUTUBE_API_KEY for public video comments, or reauthorize with the YouTube force-SSL scope if OAuth access is required." : null,
           message:String(error.message||"youtube_comment_fetch_failed").slice(0,180)
         };
+        if(error.status===429) break;
       }
     }
     posts.push({id,text,url:"https://www.youtube.com/watch?v="+id,author:s.channelTitle||"",publishedAt:s.publishedAt||null,replies});
@@ -393,7 +430,7 @@ async function gdelt() {
 }
 
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }

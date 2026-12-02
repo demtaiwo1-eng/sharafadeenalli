@@ -124,8 +124,15 @@ async function storeSocialPost({ platform, externalId, postUrl, authorHandle, po
   if (result.rowCount === 1) {
     await indexPostTerms(result.rows[0].id, platform, postText);
     void notifyPushSubscribers({ postText, postUrl });
+    return result.rows[0].id;
   }
-  return result.rows[0]?.id || null;
+  // Existing parent posts must still be resolvable so later collection cycles
+  // can attach newly published replies to the original post.
+  const existing = await pool.query(
+    "SELECT id FROM social_posts WHERE platform=$1 AND external_id=$2 LIMIT 1",
+    [platform, externalId]
+  );
+  return existing.rows[0]?.id || null;
 }
 let keywordBackfillBusy = false;
 async function backfillUnindexedPostTerms() {
@@ -248,7 +255,31 @@ async function runConfiguredAdapter(name) {
   let seen=0, replies=0, errors=0, status="succeeded", note="";
   try {
     const oauthToken=await getOAuthAccessToken(name);
-    const result=await runAdapter(name,{accessToken:oauthToken});
+    let skipVideoIds=[];
+    if(name==="youtube") {
+      // Use recent collection diagnostics as a retry ledger; no database migration required.
+      const recent=await pool.query(
+        "SELECT coverage_note FROM collection_runs WHERE platform='youtube' AND started_at > NOW()-INTERVAL '24 hours' ORDER BY started_at DESC LIMIT 12"
+      );
+      const attempted=new Set();
+      for(const row of recent.rows) {
+        try {
+          const parsed=JSON.parse(row.coverage_note||"{}");
+          for(const id of parsed.diagnostics?.commentVideoIdsAttempted||[]) attempted.add(String(id));
+        } catch {}
+      }
+      skipVideoIds=[...attempted];
+      const latest=await pool.query(
+        "SELECT status, finished_at FROM collection_runs WHERE platform='youtube' AND id<>$1 ORDER BY started_at DESC LIMIT 1", [runId]
+      );
+      const last=latest.rows[0];
+      if(last?.status==="rate_limited" && last.finished_at && Date.now()-new Date(last.finished_at).getTime()<60*60*1000) {
+        await pool.query("UPDATE collection_runs SET finished_at=NOW(),status='rate_limited',coverage_note=$2 WHERE id=$1",
+          [runId,"YouTube collection paused by a 60-minute quota backoff; previous rate-limit response is still cooling down."]);
+        return {platform:name,status:"rate_limited",postsSeen:0,repliesSeen:0,errors:0,note:"YouTube quota cooldown active"};
+      }
+    }
+    const result=await runAdapter(name,{accessToken:oauthToken,skipVideoIds});
     note=result.note || "";
     const providerDiagnostics = ["facebook","instagram","youtube"].includes(name) ? (result.diagnostics || null) : null;
     for(const item of result.posts || []) {
@@ -269,6 +300,7 @@ async function runConfiguredAdapter(name) {
       const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
       const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
       if(hasProviderErrors || hasMissingAccess) status="partial";
+      if(name==="youtube" && Number(providerDiagnostics.lastCommentError?.httpStatus)===429) status="rate_limited";
       note=JSON.stringify({adapterNote:note,diagnostics:providerDiagnostics});
     }
   } catch(error) {
