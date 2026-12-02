@@ -1,5 +1,12 @@
 const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
 const DEFAULT_QUERY = '"Sarafadeen" OR "Sarafadeen Alli"';
+let youtubeSearchCache = { expiresAt:0, value:null };
+let youtubeBackoffUntil = 0;
+let youtubeBackoffMs = 15 * 60 * 1000;
+function noteYouTubeRateLimit() {
+  youtubeBackoffUntil = Date.now() + youtubeBackoffMs;
+  youtubeBackoffMs = Math.min(youtubeBackoffMs * 2, 6 * 60 * 60 * 1000);
+}
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(options.timeoutMs || 12000) });
@@ -112,8 +119,26 @@ async function youtube(oauthAccessToken) {
   const useApiKey=Boolean(key);
   const headers=useApiKey?{}:oauthAccessToken?{Authorization:"Bearer "+oauthAccessToken}:{};
   const keyParam=useApiKey?"&key="+encodeURIComponent(key):"";
-  const search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
-  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0,youtubeAuthMode:useApiKey?"api_key":"oauth",youtubeApiKeyAvailable:useApiKey};
+  if(Date.now()<youtubeBackoffUntil) {
+    const error=new Error("youtube_rate_limit_cooldown");
+    error.status=429;
+    throw error;
+  }
+  let search;
+  if(youtubeSearchCache.expiresAt>Date.now() && youtubeSearchCache.value) {
+    search=youtubeSearchCache.value;
+  } else {
+    try {
+      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
+      youtubeSearchCache={expiresAt:Date.now()+30*60*1000,value:search};
+      youtubeBackoffMs=15*60*1000;
+    } catch(error) {
+      if(error.status===429) noteYouTubeRateLimit();
+      throw error;
+    }
+  }
+  const skipVideoIds=new Set((credentials.skipVideoIds||[]).map(String));
+  const diagnostics={videosReturned:(search.items||[]).length,videosMatchingSubject:0,commentVideosChecked:0,commentsReturned:0,commentFetchErrors:0,commentVideoIdsAttempted:[],commentVideoIdsSkipped:0,youtubeAuthMode:useApiKey?"api_key":"oauth",youtubeApiKeyAvailable:useApiKey};
   const posts=[];
   for(const item of (search.items||[])){
     const id=item.id?.videoId,s=item.snippet||{};
@@ -122,9 +147,15 @@ async function youtube(oauthAccessToken) {
     if(!exactAnchor(text))continue;
     diagnostics.videosMatchingSubject++;
     const replies=[];
+    // Avoid re-reading the same video comments on every scheduled collection.
+    if(skipVideoIds.has(String(id))) {
+      diagnostics.commentVideoIdsSkipped++;
+      continue;
+    }
     // Bound comment reads to ten matching videos per collection cycle.
     if(diagnostics.commentVideosChecked<10){
       diagnostics.commentVideosChecked++;
+      diagnostics.commentVideoIdsAttempted.push(String(id));
       try{
         const comments=await fetchJson("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&videoId="+encodeURIComponent(id)+"&maxResults=30&textFormat=plainText"+keyParam,{headers});
         for(const thread of comments.items||[]){
@@ -135,6 +166,7 @@ async function youtube(oauthAccessToken) {
         diagnostics.commentsReturned+=replies.length;
       }catch(error){
         diagnostics.commentFetchErrors++;
+        if(error.status===429) noteYouTubeRateLimit();
         diagnostics.lastCommentError={
           httpStatus:Number(error.status)||null,
           providerCode:error.providerCode||null,
@@ -144,6 +176,7 @@ async function youtube(oauthAccessToken) {
           recommendedAction:!useApiKey && error.providerReason==="insufficientPermissions" ? "Configure YOUTUBE_API_KEY for public video comments, or reauthorize with the YouTube force-SSL scope if OAuth access is required." : null,
           message:String(error.message||"youtube_comment_fetch_failed").slice(0,180)
         };
+        if(error.status===429) break;
       }
     }
     posts.push({id,text,url:"https://www.youtube.com/watch?v="+id,author:s.channelTitle||"",publishedAt:s.publishedAt||null,replies});
