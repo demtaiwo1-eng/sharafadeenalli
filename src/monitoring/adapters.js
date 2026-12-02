@@ -14,7 +14,9 @@ async function fetchJson(url, options = {}) {
       providerCode = detail.code || detail.error_subcode || detail.type || detail.errors?.[0]?.reason || "";
       error.providerType = String(detail.type || "").replace(/[^a-z0-9_]/gi, "").slice(0, 60) || null;
       error.providerSubcode = Number.isFinite(Number(detail.error_subcode)) ? Number(detail.error_subcode) : null;
-      error.providerMessage = String(detail.message || "").replace(/[\r\n\t]+/g, " ").slice(0, 240) || null;
+      error.providerReason = String(detail.errors?.[0]?.reason || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 80) || null;
+      error.providerDomain = String(detail.errors?.[0]?.domain || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80) || null;
+      error.providerMessage = String(detail.message || detail.errors?.[0]?.message || "").replace(/[\r\n\t]+/g, " ").slice(0, 240) || null;
     } catch {}
     const safeCode = String(providerCode).replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
     error.message = "provider_http_" + response.status + (safeCode ? "_" + safeCode : "");
@@ -134,6 +136,9 @@ async function youtube(oauthAccessToken) {
         diagnostics.lastCommentError={
           httpStatus:Number(error.status)||null,
           providerCode:error.providerCode||null,
+          providerReason:error.providerReason||null,
+          providerDomain:error.providerDomain||null,
+          providerMessage:error.providerMessage||null,
           message:String(error.message||"youtube_comment_fetch_failed").slice(0,180)
         };
       }
