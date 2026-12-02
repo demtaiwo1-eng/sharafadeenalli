@@ -263,7 +263,7 @@ async function runConfiguredAdapter(name) {
       }
       skipVideoIds=[...attempted];
       const latest=await pool.query(
-        "SELECT status, finished_at FROM collection_runs WHERE platform='youtube' ORDER BY started_at DESC LIMIT 1"
+        "SELECT status, finished_at FROM collection_runs WHERE platform='youtube' AND id<>$1 ORDER BY started_at DESC LIMIT 1", [runId]
       );
       const last=latest.rows[0];
       if(last?.status==="rate_limited" && last.finished_at && Date.now()-new Date(last.finished_at).getTime()<60*60*1000) {
