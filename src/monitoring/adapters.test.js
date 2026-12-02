@@ -141,3 +141,49 @@ test("Meta relevance accepts Oyo hashtags and local context without generic Alli
   assert.equal(fb.diagnostics.postsMatchingOyo, 3);
   assert.equal(ig.diagnostics.mediaMatchingOyo, 1);
 });
+
+
+test("YouTube comment diagnostics preserve the provider's safe 403 reason", async (t) => {
+  const originalFetch = global.fetch;
+  const originalKey = process.env.YOUTUBE_API_KEY;
+  t.after(() => {
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = originalKey;
+  });
+  process.env.YOUTUBE_API_KEY = "test-key";
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/youtube/v3/search")) {
+      return new Response(JSON.stringify({ items: [{
+        id: { videoId: "video-1" },
+        snippet: {
+          title: "Sarafadeen Alli public update",
+          description: "Public information",
+          channelTitle: "Test channel",
+          publishedAt: "2026-12-02T10:00:00Z"
+        }
+      }]}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/youtube/v3/commentThreads")) {
+      return new Response(JSON.stringify({ error: {
+        code: 403,
+        message: "The video has disabled comments.",
+        errors: [{
+          message: "The video has disabled comments.",
+          domain: "youtube.commentThread",
+          reason: "commentsDisabled"
+        }]
+      }}), { status: 403, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("unexpected_youtube_api_path");
+  };
+
+  const result = await runAdapter("youtube");
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.diagnostics.commentFetchErrors, 1);
+  assert.equal(result.diagnostics.lastCommentError.httpStatus, 403);
+  assert.equal(result.diagnostics.lastCommentError.providerReason, "commentsDisabled");
+  assert.equal(result.diagnostics.lastCommentError.providerDomain, "youtube.commentThread");
+  assert.match(result.diagnostics.lastCommentError.providerMessage, /disabled comments/i);
+});
