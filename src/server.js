@@ -263,7 +263,9 @@ async function runConfiguredAdapter(name) {
     }
     if(!result.configured) status="partial";
     if(metaDiagnostics) {
-      const hasMetaErrors = Boolean(metaDiagnostics.errorClass || metaDiagnostics.pagesWithErrors || metaDiagnostics.accountsWithErrors);
+      const providerErrors = Number(metaDiagnostics.pagesWithErrors || metaDiagnostics.accountsWithErrors || 0);
+      errors += providerErrors;
+      const hasMetaErrors = Boolean(metaDiagnostics.errorClass || providerErrors);
       const hasMissingAccess = Boolean(metaDiagnostics.missingPermissions?.length || (name==="facebook" && metaDiagnostics.pagesFound===0) || (name==="instagram" && metaDiagnostics.linkedInstagramAccounts===0));
       if(hasMetaErrors || hasMissingAccess) status="partial";
       note=JSON.stringify({adapterNote:note,diagnostics:metaDiagnostics});
@@ -488,7 +490,12 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               httpStatus:d.httpStatus || null,
               providerCode:d.providerCode || null,
               providerType:d.providerType || null,
-              providerSubcode:d.providerSubcode || null,
+              providerSubcode:d.providerSubcode || d.lastGraphError?.providerSubcode || null,
+              graphErrorClass:d.lastGraphError?.errorClass || null,
+              graphHttpStatus:d.lastGraphError?.httpStatus || null,
+              graphProviderCode:d.lastGraphError?.providerCode || null,
+              graphProviderType:d.lastGraphError?.providerType || null,
+              graphProviderSubcode:d.lastGraphError?.providerSubcode || null,
               pageLimitReached:Boolean(d.pageLimitReached),
               accountLimitReached:Boolean(d.accountLimitReached)
             };
