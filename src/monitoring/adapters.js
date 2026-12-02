@@ -185,6 +185,7 @@ async function facebook(oauthAccessToken) {
       } catch(error) {
         diagnostics.pagesWithErrors++;
         diagnostics.lastPageError=metaErrorDiagnostic(error);
+        diagnostics.lastGraphError=diagnostics.lastPageError;
       }
     }
     diagnostics.pageLimitReached=pages.length>20;
@@ -227,6 +228,7 @@ async function instagram(oauthAccessToken) {
       } catch(error) {
         diagnostics.accountsWithErrors++;
         diagnostics.lastAccountError=metaErrorDiagnostic(error);
+        diagnostics.lastGraphError=diagnostics.lastAccountError;
       }
     }
     diagnostics.accountLimitReached=linked.length>20;
