@@ -250,7 +250,7 @@ async function runConfiguredAdapter(name) {
     const oauthToken=await getOAuthAccessToken(name);
     const result=await runAdapter(name,{accessToken:oauthToken});
     note=result.note || "";
-    const metaDiagnostics = ["facebook","instagram"].includes(name) ? (result.diagnostics || null) : null;
+    const providerDiagnostics = ["facebook","instagram","youtube"].includes(name) ? (result.diagnostics || null) : null;
     for(const item of result.posts || []) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
@@ -263,13 +263,13 @@ async function runConfiguredAdapter(name) {
       }
     }
     if(!result.configured) status="partial";
-    if(metaDiagnostics) {
-      const providerErrors = Number(metaDiagnostics.pagesWithErrors || metaDiagnostics.accountsWithErrors || 0);
+    if(providerDiagnostics) {
+      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.commentFetchErrors || 0);
       errors += providerErrors;
-      const hasMetaErrors = Boolean(metaDiagnostics.errorClass || providerErrors);
-      const hasMissingAccess = Boolean(metaDiagnostics.missingPermissions?.length || (name==="facebook" && metaDiagnostics.pagesFound===0) || (name==="instagram" && metaDiagnostics.linkedInstagramAccounts===0));
-      if(hasMetaErrors || hasMissingAccess) status="partial";
-      note=JSON.stringify({adapterNote:note,diagnostics:metaDiagnostics});
+      const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
+      const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
+      if(hasProviderErrors || hasMissingAccess) status="partial";
+      note=JSON.stringify({adapterNote:note,diagnostics:providerDiagnostics});
     }
   } catch(error) {
     errors++;
@@ -496,7 +496,7 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
     res.json({
       providers:result.rows.map(row=>{
         let diagnostics=null;
-        if(["facebook","instagram"].includes(row.platform)) {
+        if(["facebook","instagram","youtube"].includes(row.platform)) {
           try {
             const parsed=JSON.parse(row.coverage_note || "{}");
             const d=parsed.diagnostics || null;
@@ -509,7 +509,10 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               commentPostsChecked:d.commentPostsChecked ?? 0,
               commentsReturned:d.commentsReturned ?? 0,
               commentFetchErrors:d.commentFetchErrors ?? 0,
-              lastCommentError:d.lastCommentError ? {errorClass:d.lastCommentError.errorClass,httpStatus:d.lastCommentError.httpStatus,providerCode:d.lastCommentError.providerCode,providerType:d.lastCommentError.providerType,providerSubcode:d.lastCommentError.providerSubcode,providerMessage:d.lastCommentError.providerMessage} : null,
+              lastCommentError:d.lastCommentError ? {errorClass:d.lastCommentError.errorClass,httpStatus:d.lastCommentError.httpStatus,providerCode:d.lastCommentError.providerCode,providerType:d.lastCommentError.providerType,providerSubcode:d.lastCommentError.providerSubcode,providerMessage:d.lastCommentError.providerMessage,message:d.lastCommentError.message} : null,
+              videosReturned:d.videosReturned ?? null,
+              videosMatchingSubject:d.videosMatchingSubject ?? null,
+              commentVideosChecked:d.commentVideosChecked ?? 0,
               pagesFound:d.pagesFound ?? null,
               pagesChecked:d.pagesChecked ?? null,
               linkedInstagramAccounts:d.linkedInstagramAccounts ?? null,
