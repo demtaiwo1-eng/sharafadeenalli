@@ -456,6 +456,7 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
       )
     ]);
     const posts=postResult.rows.map(post=>({...post,commentCount:Number(post.commentCount)||0,questionCount:Number(post.questionCount)||0}));
+    const commentRows=commentResult.rows;
     const commentThemes=aggregatePosts(commentRows).issueMap;
     const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days});
     res.set("Cache-Control","no-store");
