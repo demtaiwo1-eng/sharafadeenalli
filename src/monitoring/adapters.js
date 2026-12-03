@@ -377,56 +377,6 @@ async function instagram(oauthAccessToken, credentials={}) {
 }
 
 
-async function bluesky() {
-  const diagnostics={searchesAttempted:0,postsReturned:0,threadsChecked:0,commentsReturned:0,threadErrors:0};
-  const found=new Map();
-  for(const query of ["Sarafadeen","Sharafadeen"]) {
-    diagnostics.searchesAttempted++;
-    const params=new URLSearchParams({q:query,limit:"100"});
-    const result=await fetchJson("https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?"+params.toString(),{headers:{Accept:"application/json"}});
-    for(const entry of result.posts||[]) {
-      const post=entry.post||{};
-      const record=post.record||{};
-      const text=String(record.text||"");
-      if(!post.uri||!exactAnchor(text)) continue;
-      const handle=post.author?.handle||"";
-      const rkey=String(post.uri).split("/").pop();
-      const url=handle&&rkey?"https://bsky.app/profile/"+encodeURIComponent(handle)+"/post/"+encodeURIComponent(rkey):"";
-      if(!url) continue;
-      found.set(post.uri,{id:post.uri,text,url,author:handle,publishedAt:record.createdAt||post.indexedAt||null,replies:[],queryMatched:true});
-    }
-  }
-  const posts=[...found.values()];
-  diagnostics.postsReturned=posts.length;
-  for(const item of posts.slice(0,12)) {
-    try {
-      const params=new URLSearchParams({uri:item.id,depth:"4",parentHeight:"0"});
-      const result=await fetchJson("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?"+params.toString(),{headers:{Accept:"application/json"}});
-      diagnostics.threadsChecked++;
-      const walk=(nodes,parentId,depth)=>{
-        if(depth>4)return;
-        for(const node of nodes||[]) {
-          const post=node.post||{};
-          const record=post.record||{};
-          if(post.uri&&record.text) {
-            const handle=post.author?.handle||"";
-            const rkey=String(post.uri).split("/").pop();
-            const url=handle&&rkey?"https://bsky.app/profile/"+encodeURIComponent(handle)+"/post/"+encodeURIComponent(rkey):item.url;
-            item.replies.push({id:post.uri,parentId:record.reply?.parent?.uri||parentId,depth,text:String(record.text),author:handle,url,publishedAt:record.createdAt||post.indexedAt||null});
-            diagnostics.commentsReturned++;
-            walk(node.replies,post.uri,depth+1);
-          }
-        }
-      };
-      walk(result.thread?.replies,item.id,1);
-    } catch(error) {
-      diagnostics.threadErrors++;
-      diagnostics.lastThreadError=String(error.message||"bluesky_thread_failed").slice(0,160);
-    }
-  }
-  return {configured:true,posts,diagnostics,note:"Bluesky public search for both Sarafadeen spelling variants; up to 100 search results per query and public reply threads for the 12 newest matching posts. No account login is required for these public reads; API availability and indexing determine coverage."};
-}
-
 async function mastodon(oauthAccessToken) {
   const instance=String(process.env.MASTODON_INSTANCE_URL || "").replace(/\/$/,"");
   if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
@@ -509,7 +459,7 @@ async function gdelt() {
 }
 
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken,credentials), instagram:()=>instagram(credentials.accessToken), bluesky, mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken,credentials), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }
