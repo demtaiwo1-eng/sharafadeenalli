@@ -256,6 +256,7 @@ async function runConfiguredAdapter(name) {
   try {
     const oauthToken=await getOAuthAccessToken(name);
     let skipVideoIds=[];
+    let skipPostIds=[];
     if(name==="youtube") {
       // Use recent collection diagnostics as a retry ledger; no database migration required.
       const recent=await pool.query(
@@ -278,8 +279,22 @@ async function runConfiguredAdapter(name) {
           [runId,"YouTube collection paused by a 60-minute quota backoff; previous rate-limit response is still cooling down."]);
         return {platform:name,status:"rate_limited",postsSeen:0,repliesSeen:0,errors:0,note:"YouTube quota cooldown active"};
       }
+    } else if(name==="facebook" || name==="instagram") {
+      // Rotate through matching Page posts/media instead of re-reading the newest items forever.
+      const recent=await pool.query(
+        "SELECT coverage_note FROM collection_runs WHERE platform=$1 AND started_at>NOW()-INTERVAL '24 hours' ORDER BY started_at DESC LIMIT 24",
+        [name]
+      );
+      const attempted=new Set();
+      for(const row of recent.rows) {
+        try {
+          const parsed=JSON.parse(row.coverage_note||"{}");
+          for(const id of parsed.diagnostics?.commentPostIdsAttempted||[]) attempted.add(String(id));
+        } catch {}
+      }
+      skipPostIds=[...attempted];
     }
-    const result=await runAdapter(name,{accessToken:oauthToken,skipVideoIds});
+    const result=await runAdapter(name,{accessToken:oauthToken,skipVideoIds,skipPostIds});
     note=result.note || "";
     const providerDiagnostics = ["facebook","instagram","youtube"].includes(name) ? (result.diagnostics || null) : null;
     for(const item of result.posts || []) {
