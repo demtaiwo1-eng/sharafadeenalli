@@ -237,6 +237,8 @@ async function facebook(oauthAccessToken) {
     const commentScopes=["pages_read_engagement","pages_read_user_content"];
     diagnostics.missingCommentPermissions=commentScopes.filter(scope=>!permissions.includes(scope));
     diagnostics.commentPermissionReady=diagnostics.missingCommentPermissions.length===0;
+    diagnostics.commentAccessStatus=diagnostics.commentPermissionReady?"ready":"blocked_missing_meta_page_permission";
+    diagnostics.commentAccessNextStep=diagnostics.commentPermissionReady?null:"Do not keep reconnecting. In Meta Developers, open the app's Page-management use case, add/request pages_read_user_content under Permissions and Features, complete Advanced Access/App Review if Meta requires it, then reconnect and grant the approved access. If Meta does not offer this permission for the app, Meta must enable/approve it; the API cannot bypass that restriction.";
     diagnostics.pagesFound=pages.length;
     const posts=[];
     for(const page of pages.slice(0,20)) {
@@ -281,7 +283,7 @@ async function facebook(oauthAccessToken) {
       }
     }
     diagnostics.pageLimitReached=pages.length>20;
-    return {configured:true,posts,diagnostics,note:"Facebook Page posts are limited to the first 20 accessible Pages. When pages_read_engagement and pages_read_user_content are granted, up to 25 comments are collected for at most 10 matching posts per run. Commenter identities are not stored; private profiles and visitor posts are not accessed."};
+    return {configured:true,posts,diagnostics,note:"Facebook Page posts are limited to the first 20 accessible Pages. Comment collection requires pages_read_engagement and pages_read_user_content; if Meta does not offer pages_read_user_content in the current Login for Business configuration, reconnecting cannot fix it. Add/request it in the app's Page-management use case and complete Meta review/Advanced Access where required. Once granted, up to 25 comments are collected for at most 10 matching posts per run. Commenter identities are not stored; private profiles and visitor posts are not accessed."};
   } catch(error) {
     return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Facebook diagnostics could not complete; see the safe Meta Graph error fields."};
   }
