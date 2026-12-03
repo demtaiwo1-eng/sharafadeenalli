@@ -227,7 +227,11 @@ async function getOAuthAccessToken(provider) {
   if(!result.rowCount)return null;
   const row=result.rows[0];
   const expired=row.expires_at && new Date(row.expires_at).getTime()<Date.now()+120000;
-  if(!expired || !row.refresh_token_ciphertext)return decryptSecret(row.access_token_ciphertext);
+  if(!expired)return decryptSecret(row.access_token_ciphertext);
+  if(!row.refresh_token_ciphertext){
+    console.warn(JSON.stringify({level:"warn",source:"oauth",provider,message:"oauth_reauthorization_required"}));
+    return null;
+  }
   const p=OAUTH_PROVIDERS[provider];
   if(!p)return decryptSecret(row.access_token_ciphertext);
   const refreshToken=decryptSecret(row.refresh_token_ciphertext);
@@ -340,7 +344,7 @@ async function runConfiguredAdapter(name) {
 }
 async function syncConfiguredAdapters() {
   const results=[];
-  for(const name of ["youtube","facebook","instagram","bluesky","reddit","mastodon","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
+  for(const name of ["youtube","facebook","instagram","reddit","mastodon","news_rss","gdelt"]) results.push(await runConfiguredAdapter(name));
   return results;
 }
 
@@ -546,7 +550,7 @@ app.get("/v1/admin/monitoring/collection-runs", dbRequired, adminRequired, async
 app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   try {
     const result=await pool.query(
-      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count, coverage_note FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','news_rss','gdelt') ORDER BY platform, started_at DESC"
+      "SELECT DISTINCT ON (platform) platform, collection_type, started_at, finished_at, status, posts_seen, replies_seen, errors_count, coverage_note FROM collection_runs WHERE platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt') ORDER BY platform, started_at DESC"
     );
     res.set("Cache-Control","no-store");
     res.json({
@@ -624,7 +628,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
     }
     const q=String(req.query.q||"").trim().slice(0,120).replace(/[%_]/g," ");
     const values=[from.toISOString(),to.toISOString()];
-    let where="platform IN ('youtube','facebook','instagram','news_rss','gdelt') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
+    let where="platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
     if(q) {
       values.push("%"+q+"%");
       where+=" AND post_text ILIKE $"+values.length;
@@ -757,7 +761,7 @@ function decryptSecret(value) {
 const OAUTH_PROVIDERS = {
   x: { label:"X", developerUrl:"https://developer.x.com/en/portal/dashboard", client:"X_OAUTH_CLIENT_ID", secret:"X_OAUTH_CLIENT_SECRET", authorize:"https://twitter.com/i/oauth2/authorize", token:"https://api.x.com/2/oauth2/token", scopes:["tweet.read","users.read","offline.access"], auth:"basic", pkce:true },
   reddit: { label:"Reddit", developerUrl:"https://www.reddit.com/prefs/apps", client:"REDDIT_OAUTH_CLIENT_ID", secret:"REDDIT_OAUTH_CLIENT_SECRET", authorize:"https://www.reddit.com/api/v1/authorize", token:"https://www.reddit.com/api/v1/access_token", scopes:["identity","read"], auth:"basic", pkce:true, extra:{duration:"permanent"} },
-  youtube: { label:"YouTube / Google", developerUrl:"https://console.cloud.google.com/apis/credentials", client:"GOOGLE_OAUTH_CLIENT_ID", secret:"GOOGLE_OAUTH_CLIENT_SECRET", authorize:"https://accounts.google.com/o/oauth2/v2/auth", token:"https://oauth2.googleapis.com/token", scopes:["https://www.googleapis.com/auth/youtube.readonly","https://www.googleapis.com/auth/youtube.force-ssl"], auth:"body", pkce:true, extra:{access_type:"offline",prompt:"select_account"} },
+  youtube: { label:"YouTube / Google", developerUrl:"https://console.cloud.google.com/apis/credentials", client:"GOOGLE_OAUTH_CLIENT_ID", secret:"GOOGLE_OAUTH_CLIENT_SECRET", authorize:"https://accounts.google.com/o/oauth2/v2/auth", token:"https://oauth2.googleapis.com/token", scopes:["https://www.googleapis.com/auth/youtube.readonly","https://www.googleapis.com/auth/youtube.force-ssl"], auth:"body", pkce:true, extra:{access_type:"offline",prompt:"consent select_account"} },
   facebook: { label:"Facebook", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
   instagram: { label:"Instagram", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
   threads: { label:"Threads", developerUrl:"https://developers.facebook.com/apps/", client:"THREADS_APP_ID", secret:"THREADS_APP_SECRET", authorize:"https://threads.net/oauth/authorize", token:"https://graph.threads.net/oauth/access_token", scopes:["threads_basic","threads_read_replies"], auth:"body", pkce:false },
@@ -868,7 +872,7 @@ app.get("/v1/auth/callback", dbRequired, async (req,res) => {
     }
     const expiresAt=token.expires_in?new Date(Date.now()+Number(token.expires_in)*1000).toISOString():null;
     await pool.query(
-      "INSERT INTO oauth_connections(provider,access_token_ciphertext,refresh_token_ciphertext,token_type,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider) DO UPDATE SET access_token_ciphertext=EXCLUDED.access_token_ciphertext,refresh_token_ciphertext=EXCLUDED.refresh_token_ciphertext,token_type=EXCLUDED.token_type,scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,updated_at=NOW()",
+      "INSERT INTO oauth_connections(provider,access_token_ciphertext,refresh_token_ciphertext,token_type,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider) DO UPDATE SET access_token_ciphertext=EXCLUDED.access_token_ciphertext,refresh_token_ciphertext=COALESCE(EXCLUDED.refresh_token_ciphertext,oauth_connections.refresh_token_ciphertext),token_type=EXCLUDED.token_type,scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,updated_at=NOW()",
       [provider,encryptSecret(token.access_token),token.refresh_token?encryptSecret(token.refresh_token):null,String(token.token_type||"Bearer"),scopes,expiresAt]
     );
     frontend.searchParams.set("oauth","connected");frontend.searchParams.set("provider",provider);
