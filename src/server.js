@@ -827,7 +827,22 @@ app.get("/v1/auth/callback", dbRequired, async (req,res) => {
     const tokenEnvelope=await response.json().catch(()=>({}));
     const token=provider==="tiktok"?(tokenEnvelope.data||{}):tokenEnvelope;
     if(!response.ok || !token.access_token)throw new Error("provider_token_exchange_failed");
-    const scopes=String(token.scope||token.scopes||"").split(/[ ,]+/).filter(Boolean);
+    let scopes=String(token.scope||token.scopes||"").split(/[ ,]+/).filter(Boolean);
+    // Meta Login for Business often omits granted scopes from the token response.
+    // Read the authoritative grant list from Graph API instead of persisting [].
+    if(provider==="facebook" || provider==="instagram") {
+      try {
+        const permissionUrl=new URL("https://graph.facebook.com/v22.0/me/permissions");
+        permissionUrl.searchParams.set("access_token",token.access_token);
+        const permissionResponse=await fetch(permissionUrl,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(12000)});
+        const permissionBody=await permissionResponse.json().catch(()=>({}));
+        if(permissionResponse.ok && Array.isArray(permissionBody.data)) {
+          scopes=permissionBody.data.filter(item=>item.status==="granted").map(item=>item.permission).filter(Boolean);
+        }
+      } catch(error) {
+        console.warn(JSON.stringify({level:"warn",source:"meta_permission_introspection",provider,message:"Unable to refresh granted permission list"}));
+      }
+    }
     const expiresAt=token.expires_in?new Date(Date.now()+Number(token.expires_in)*1000).toISOString():null;
     await pool.query(
       "INSERT INTO oauth_connections(provider,access_token_ciphertext,refresh_token_ciphertext,token_type,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider) DO UPDATE SET access_token_ciphertext=EXCLUDED.access_token_ciphertext,refresh_token_ciphertext=EXCLUDED.refresh_token_ciphertext,token_type=EXCLUDED.token_type,scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,updated_at=NOW()",
