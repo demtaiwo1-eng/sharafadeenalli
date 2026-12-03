@@ -32,7 +32,7 @@ If Meta does not offer either missing permission in the configuration, the restr
 ## What the code does after permission is granted
 
 - On OAuth callback, the backend calls Meta's `/me/permissions` endpoint and stores the actual granted permissions. This avoids relying on a token response that may omit scopes.
-- The collector reads up to 200 recent posts/media items per authorised Page/account (with bounded pagination).
+- The collector reads up to 200 recent posts/media items per authorised Page/account (with bounded pagination), including posts without Oyo keywords. Analytics labels those without Oyo place-name evidence as `oyo_unconfirmed` instead of silently dropping them.
 - It reads up to 100 comments per eligible post, across up to 20 posts per collection run by default.
 - Completed post/media IDs rotate across recent runs so older eligible posts are not starved by the newest posts.
 - Comment text is stored in `social_threads`; extracted terms are indexed in `post_keywords`.
