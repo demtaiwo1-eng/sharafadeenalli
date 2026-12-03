@@ -297,6 +297,14 @@ async function runConfiguredAdapter(name) {
     const result=await runAdapter(name,{accessToken:oauthToken,skipVideoIds,skipPostIds});
     note=result.note || "";
     const providerDiagnostics = ["facebook","instagram","youtube"].includes(name) ? (result.diagnostics || null) : null;
+    // Refresh the saved Meta scope list from /me/permissions on every collection run.
+    // This also repairs older connections whose token response stored an empty scopes array.
+    if(["facebook","instagram"].includes(name) && Array.isArray(providerDiagnostics?.grantedPermissions)) {
+      await pool.query(
+        "UPDATE oauth_connections SET scopes=$2::text[] WHERE provider=$1 AND scopes IS DISTINCT FROM $2::text[]",
+        [name,providerDiagnostics.grantedPermissions]
+      );
+    }
     for(const item of result.posts || []) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
