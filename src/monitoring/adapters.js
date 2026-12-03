@@ -224,7 +224,7 @@ function metaErrorDiagnostic(error) {
 }
 async function facebook(oauthAccessToken) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,postsMatchedByPageIdentity:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
   try {
     const [identity,permissions,pages]=await Promise.all([
       metaIdentity(oauthAccessToken),
@@ -250,8 +250,10 @@ async function facebook(oauthAccessToken) {
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
-          if(!text || !post.permalink_url || !post.created_time || !isOyoSocialItem(text)) continue;
+          const identityMatch=exactAnchor(page.name);
+          if(!text || !post.permalink_url || !post.created_time || (!isOyoSocialItem(text) && !identityMatch)) continue;
           diagnostics.postsMatchingOyo++;
+          if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
           const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true};
           // Bound comment reads to ten matched posts and 25 comments per post per collection run.
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<10 && post.id) {
@@ -286,7 +288,7 @@ async function facebook(oauthAccessToken) {
 }
 async function instagram(oauthAccessToken) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook Login for Business OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,mediaMatchedByAccountIdentity:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
   try {
     const [identity,permissions,pages]=await Promise.all([
       metaIdentity(oauthAccessToken),
@@ -313,8 +315,10 @@ async function instagram(oauthAccessToken) {
         diagnostics.mediaReturned+=mediaItems.length;
         for(const media of mediaItems) {
           const text=String(media.caption || "");
-          if(!text || !media.permalink || !media.timestamp || !isOyoSocialItem(text)) continue;
+          const identityMatch=exactAnchor(page.name) || exactAnchor(media.username);
+          if(!text || !media.permalink || !media.timestamp || (!isOyoSocialItem(text) && !identityMatch)) continue;
           diagnostics.mediaMatchingOyo++;
+          if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
           const item={id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true};
           // Bound comment reads to ten matched media items and 25 comments per item per run.
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<10 && media.id) {
