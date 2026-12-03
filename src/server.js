@@ -557,6 +557,8 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               mediaReturned:d.mediaReturned ?? null,
               mediaMatchingOyo:d.mediaMatchingOyo ?? null,
               postsMatchingOyo:d.postsMatchingOyo ?? null,
+              postsMatchedByPageIdentity:d.postsMatchedByPageIdentity ?? null,
+              mediaMatchedByAccountIdentity:d.mediaMatchedByAccountIdentity ?? null,
               pagesWithErrors:d.pagesWithErrors ?? null,
               accountsWithErrors:d.accountsWithErrors ?? null,
               errorClass:d.errorClass || null,
