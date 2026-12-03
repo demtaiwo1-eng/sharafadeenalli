@@ -268,3 +268,35 @@ test("YouTube permission failures are not added to the 24-hour skip ledger", asy
   assert.equal(result.diagnostics.lastCommentError.providerReason, "insufficientPermissions");
   assert.deepEqual(result.diagnostics.commentVideoIdsAttempted, []);
 });
+
+
+test("Meta adapters use a connected public page identity as subject context", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/me")) return new Response(JSON.stringify({ id:"u1" }), { status:200 });
+    if (url.pathname.endsWith("/me/permissions")) return new Response(JSON.stringify({ data:[
+      { permission:"pages_show_list", status:"granted" },
+      { permission:"pages_read_engagement", status:"granted" },
+      { permission:"instagram_basic", status:"granted" }
+    ]}), { status:200 });
+    if (url.pathname.endsWith("/me/accounts")) return new Response(JSON.stringify({ data:[{
+      id:"page-identity", name:"Senator Sarafadeen Alli", access_token:"page-token",
+      instagram_business_account:{ id:"ig-identity" }
+    }]}), { status:200 });
+    if (url.pathname.endsWith("/page-identity/posts")) return new Response(JSON.stringify({ data:[
+      { id:"fb-page-identity", message:"Community programme update", permalink_url:"https://facebook.com/page/posts/identity", created_time:"2026-12-03T08:00:00+0000" }
+    ]}), { status:200 });
+    if (url.pathname.endsWith("/ig-identity/media")) return new Response(JSON.stringify({ data:[
+      { id:"ig-account-identity", caption:"Community programme update", permalink:"https://instagram.com/p/identity/", timestamp:"2026-12-03T08:00:00+0000", username:"public_account" }
+    ]}), { status:200 });
+    throw new Error("unexpected_graph_api_path");
+  };
+  const fb=await runAdapter("facebook",{accessToken:"user-token"});
+  const ig=await runAdapter("instagram",{accessToken:"user-token"});
+  assert.deepEqual(fb.posts.map(post=>post.id),["fb-page-identity"]);
+  assert.equal(fb.diagnostics.postsMatchedByPageIdentity,1);
+  assert.deepEqual(ig.posts.map(post=>post.id),["ig-account-identity"]);
+  assert.equal(ig.diagnostics.mediaMatchedByAccountIdentity,1);
+});
