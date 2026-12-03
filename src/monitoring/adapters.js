@@ -1,5 +1,5 @@
 const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
-const DEFAULT_QUERY = '"Sarafadeen" OR "Sarafadeen Alli"';
+const DEFAULT_QUERY = 'Sarafadeen OR Sharafadeen';
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
@@ -129,7 +129,7 @@ async function youtube(oauthAccessToken, credentials={}) {
     search=youtubeSearchCache.value;
   } else {
     try {
-      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&q="+encodeURIComponent("Sarafadeen Alli")+keyParam,{headers});
+      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&q="+encodeURIComponent("Sarafadeen|Sharafadeen")+keyParam,{headers});
       youtubeSearchCache={expiresAt:Date.now()+30*60*1000,value:search};
       youtubeBackoffMs=15*60*1000;
     } catch(error) {
