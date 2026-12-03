@@ -1,6 +1,6 @@
 const INTEGRATIONS = [
   { id: "x", name: "X", kind: "social", auth: "bearer", env: ["X_BEARER_TOKEN"], capabilities: ["keyword_search", "hashtag_search", "posts", "replies", "conversation_threads"], access: "Developer app and an access tier with the required search and conversation endpoints", docs: "https://docs.x.com/" },
-  { id: "bluesky", name: "Bluesky", kind: "social", auth: "public_api", env: [], capabilities: ["keyword_search", "hashtag_search", "posts", "threads", "replies"], access: "Public read endpoints are available; authenticated operations use an account/app password or OAuth", docs: "https://docs.bsky.app/" },
+  { id: "bluesky", name: "Bluesky", kind: "social", auth: "public_or_app_password", env: ["BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"], capabilities: ["keyword_search", "hashtag_search", "posts", "threads", "replies"], access: "Public read endpoints are available; authenticated operations use an account/app password or OAuth", docs: "https://docs.bsky.app/" },
   { id: "reddit", name: "Reddit", kind: "social", auth: "oauth", env: ["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USER_AGENT", "REDDIT_REFRESH_TOKEN"], capabilities: ["keyword_search", "subreddit_search", "posts", "comments", "nested_comment_trees"], access: "Registered OAuth application; commercial and research use must follow Reddit Data API terms", docs: "https://www.reddit.com/dev/api/" },
   { id: "youtube", name: "YouTube", kind: "social", auth: "api_key_or_oauth", env: ["YOUTUBE_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"], capabilities: ["video_search", "channels", "videos", "comments", "comment_replies"], access: "Google Cloud project, enabled YouTube Data API and quota; OAuth for user-authorised operations", docs: "https://developers.google.com/youtube/v3" },
   { id: "facebook", name: "Facebook", kind: "social", auth: "oauth", env: ["META_APP_ID", "META_APP_SECRET", "FACEBOOK_ACCESS_TOKEN"], capabilities: ["eligible_page_posts", "page_comments", "page_replies"], access: "Meta app, Page access and permissions; App Review/business verification may be required", docs: "https://developers.facebook.com/docs/graph-api/" },
@@ -21,7 +21,7 @@ const INTEGRATIONS = [
 function isConfigured(id, env) {
   const item = INTEGRATIONS.find(entry => entry.id === id);
   if (!item) return false;
-  if (id === "bluesky") return true;
+  if (id === "bluesky") return Boolean(env.BLUESKY_HANDLE && env.BLUESKY_APP_PASSWORD);
   if (id === "youtube") return Boolean(env.YOUTUBE_API_KEY || (env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET && env.YOUTUBE_REFRESH_TOKEN));
   if (id === "telegram") return Boolean(env.TELEGRAM_BOT_TOKEN || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
   if (id === "government_open_data") return Boolean(env.GOVERNMENT_DATA_API_KEY || env.INEC_API_BASE_URL);
