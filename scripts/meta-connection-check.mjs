@@ -61,6 +61,29 @@ async function main() {
     failed = true;
   }
 
+  if (ADMIN_TOKEN) {
+    try {
+      const connections = await call("/v1/auth/connections", { admin: true });
+      for (const id of ["facebook", "instagram"]) {
+        const provider = (connections.providers || []).find(item => item.id === id);
+        if (!provider) continue;
+        const granted = Array.isArray(provider.grantedScopes) ? provider.grantedScopes : [];
+        const required = id === "facebook"
+          ? ["pages_show_list", "pages_read_engagement", "pages_read_user_content"]
+          : ["pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_comments"];
+        const missing = required.filter(scope => !granted.includes(scope));
+        lines.push("- " + id + " granted scopes: " + (granted.length ? granted.join(", ") : "not yet recorded"));
+        lines.push("- " + id + " comment permission readiness: **" + (missing.length ? "blocked" : "ready") + "**");
+        if (missing.length) lines.push("  - Missing: " + missing.join(", "));
+      }
+    } catch (error) {
+      lines.push("- Stored Meta permission check: **FAILED** — " + error.message);
+      failed = true;
+    }
+  } else {
+    lines.push("- Stored Meta permission check: skipped (CAMPTECH_ADMIN_API_TOKEN is not available to this run).");
+  }
+
   if (CREATE_LINKS) {
     if (!ADMIN_TOKEN) {
       lines.push("", "**Login links not generated:** add GitHub repository secret CAMPTECH_ADMIN_API_TOKEN (the value of Render's ADMIN_API_TOKEN) and rerun.");
