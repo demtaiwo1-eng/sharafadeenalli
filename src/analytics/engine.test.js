@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyPost } = require("./engine");
+const { classifyPost, aggregatePosts, buildReport } = require("./engine");
 
 test("does not infer Oyo geography from the Lagos-Ibadan Expressway name alone", () => {
   const result = classifyPost({
@@ -23,4 +23,20 @@ test("retains explicit Oyo and Ibadan geographic evidence", () => {
   assert.equal(result.geography, "oyo_named");
   assert.ok(result.geographicEvidence.includes("ibadan"));
   assert.ok(result.geographicEvidence.includes("oyo state"));
+});
+
+
+test("analytics recommends aggregate public issue responses without inferring voter preference", () => {
+  const aggregate=aggregatePosts([
+    {id:"road-1",platform:"facebook",published_at:"2026-12-03T10:00:00Z",text:"Ibadan road repairs are delayed and residents need a clear project timeline."},
+    {id:"road-2",platform:"instagram",published_at:"2026-12-03T11:00:00Z",text:"Oyo State infrastructure update: road construction needs more transparency."},
+    {id:"health-1",platform:"youtube",published_at:"2026-12-03T12:00:00Z",text:"Primary healthcare in Oyo needs better medicine availability."}
+  ]);
+  const report=buildReport("issue_map",aggregate,30);
+  assert.equal(report.methodology.aggregateOnly,true);
+  assert.match(report.methodology.recommendations,/no individual voter profiling/);
+  assert.equal(report.findings.publicIssueRecommendations.length,2);
+  assert.equal(report.findings.publicIssueRecommendations[0].issue,"Infrastructure, roads and transport");
+  assert.match(report.findings.publicIssueRecommendations[0].recommendedPublicAction,/project status/);
+  assert.match(report.findings.publicIssueRecommendations[0].interpretation,/not representative public opinion or voter preference/);
 });
