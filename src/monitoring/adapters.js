@@ -212,6 +212,20 @@ async function metaPages(userAccessToken, includeInstagram = false) {
   }
   return pages;
 }
+async function fetchMetaEdge(url, maxItems=200, maxPages=2) {
+  const data=[];
+  let next=url, pagesRead=0;
+  while(next && pagesRead<maxPages && data.length<maxItems) {
+    const result=await fetchJson(next);
+    const rows=Array.isArray(result.data)?result.data:[];
+    data.push(...rows.slice(0,Math.max(0,maxItems-data.length)));
+    next=result.paging?.next || null;
+    pagesRead++;
+  }
+  return {data,pagesRead,hasMore:Boolean(next)};
+}
+const META_COMMENT_POST_LIMIT=Math.min(50,Math.max(1,Number(process.env.META_COMMENT_POSTS_PER_RUN)||20));
+const META_COMMENTS_PER_POST=Math.min(100,Math.max(1,Number(process.env.META_COMMENTS_PER_POST)||100));
 function metaErrorDiagnostic(error) {
   return {
     errorClass:error.status===429 ? "rate_limit" : "meta_graph_error",
@@ -222,14 +236,13 @@ function metaErrorDiagnostic(error) {
     providerMessage:error.providerMessage||error.message||"Meta Graph API request failed"
   };
 }
-async function facebook(oauthAccessToken) {
+async function facebook(oauthAccessToken, credentials={}) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,postsMatchedByPageIdentity:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,postsMatchedByPageIdentity:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[]};
+  const skipIds=new Set((credentials.skipPostIds||[]).map(String));
   try {
     const [identity,permissions,pages]=await Promise.all([
-      metaIdentity(oauthAccessToken),
-      metaPermissions(oauthAccessToken),
-      metaPages(oauthAccessToken,false)
+      metaIdentity(oauthAccessToken),metaPermissions(oauthAccessToken),metaPages(oauthAccessToken,false)
     ]);
     diagnostics.identityValidated=Boolean(identity?.id);
     diagnostics.grantedPermissions=permissions;
@@ -238,17 +251,17 @@ async function facebook(oauthAccessToken) {
     diagnostics.missingCommentPermissions=commentScopes.filter(scope=>!permissions.includes(scope));
     diagnostics.commentPermissionReady=diagnostics.missingCommentPermissions.length===0;
     diagnostics.commentAccessStatus=diagnostics.commentPermissionReady?"ready":"blocked_missing_meta_page_permission";
-    diagnostics.commentAccessNextStep=diagnostics.commentPermissionReady?null:"Do not keep reconnecting. In Meta Developers, open the app's Page-management use case, add/request pages_read_user_content under Permissions and Features, complete Advanced Access/App Review if Meta requires it, then reconnect and grant the approved access. If Meta does not offer this permission for the app, Meta must enable/approve it; the API cannot bypass that restriction.";
+    diagnostics.commentAccessNextStep=diagnostics.commentPermissionReady?null:"In Meta Developers, add pages_read_user_content to the Facebook Login for Business configuration used by this app, request Advanced Access/App Review if required, then reconnect. Reconnecting without changing that configuration cannot grant the missing permission.";
     diagnostics.pagesFound=pages.length;
     const posts=[];
     for(const page of pages.slice(0,20)) {
       if(!page.id || !page.access_token) continue;
       diagnostics.pagesChecked++;
       try {
-        const result=await fetchJson(metaGraphUrl(page.id+"/posts",{
-          fields:"id,message,permalink_url,created_time,from",limit:50,access_token:page.access_token
-        }));
-        const pagePosts=result.data || [];
+        const result=await fetchMetaEdge(metaGraphUrl(page.id+"/posts",{
+          fields:"id,message,permalink_url,created_time,from",limit:100,access_token:page.access_token
+        }),200,2);
+        const pagePosts=result.data;
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
@@ -257,14 +270,14 @@ async function facebook(oauthAccessToken) {
           diagnostics.postsMatchingOyo++;
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
           const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true};
-          // Bound comment reads to ten matched posts and 25 comments per post per collection run.
-          if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<10 && post.id) {
-            diagnostics.commentPostsChecked++;
+          if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
-              const comments=await fetchJson(metaGraphUrl(post.id+"/comments",{
-                fields:"id,message,created_time,permalink_url",limit:25,access_token:page.access_token
-              }));
-              for(const comment of comments.data || []) {
+              const comments=await fetchMetaEdge(metaGraphUrl(post.id+"/comments",{
+                fields:"id,message,created_time,permalink_url",limit:META_COMMENTS_PER_POST,access_token:page.access_token
+              }),META_COMMENTS_PER_POST,1);
+              diagnostics.commentPostsChecked++;
+              diagnostics.commentPostIdsAttempted.push(String(post.id));
+              for(const comment of comments.data) {
                 if(!comment.id || !comment.message) continue;
                 item.replies.push({id:comment.id,parentId:post.id,depth:1,text:String(comment.message),author:"",url:comment.permalink_url || post.permalink_url,publishedAt:comment.created_time || null});
               }
@@ -283,19 +296,18 @@ async function facebook(oauthAccessToken) {
       }
     }
     diagnostics.pageLimitReached=pages.length>20;
-    return {configured:true,posts,diagnostics,note:"Facebook Page posts are limited to the first 20 accessible Pages. Comment collection requires pages_read_engagement and pages_read_user_content; if Meta does not offer pages_read_user_content in the current Login for Business configuration, reconnecting cannot fix it. Add/request it in the app's Page-management use case and complete Meta review/Advanced Access where required. Once granted, up to 25 comments are collected for at most 10 matching posts per run. Commenter identities are not stored; private profiles and visitor posts are not accessed."};
+    return {configured:true,posts,diagnostics,note:"Facebook collection reads up to 200 recent posts per accessible Page (20 Pages maximum) and up to 100 comments on each of 20 matched posts per run. Completed post IDs rotate across collection runs for 24 hours to avoid repeatedly reading only the newest posts. Commenter identities are not stored; only authorized Page-owned content is collected."};
   } catch(error) {
     return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Facebook diagnostics could not complete; see the safe Meta Graph error fields."};
   }
 }
-async function instagram(oauthAccessToken) {
+async function instagram(oauthAccessToken, credentials={}) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook Login for Business OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,mediaMatchedByAccountIdentity:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,mediaMatchedByAccountIdentity:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[]};
+  const skipIds=new Set((credentials.skipPostIds||[]).map(String));
   try {
     const [identity,permissions,pages]=await Promise.all([
-      metaIdentity(oauthAccessToken),
-      metaPermissions(oauthAccessToken),
-      metaPages(oauthAccessToken,true)
+      metaIdentity(oauthAccessToken),metaPermissions(oauthAccessToken),metaPages(oauthAccessToken,true)
     ]);
     diagnostics.identityValidated=Boolean(identity?.id);
     diagnostics.grantedPermissions=permissions;
@@ -310,10 +322,10 @@ async function instagram(oauthAccessToken) {
       const instagramId=page.instagram_business_account.id;
       diagnostics.accountsChecked++;
       try {
-        const result=await fetchJson(metaGraphUrl(instagramId+"/media",{
-          fields:"id,caption,media_type,permalink,timestamp,username",limit:50,access_token:page.access_token
-        }));
-        const mediaItems=result.data || [];
+        const result=await fetchMetaEdge(metaGraphUrl(instagramId+"/media",{
+          fields:"id,caption,media_type,permalink,timestamp,username",limit:100,access_token:page.access_token
+        }),200,2);
+        const mediaItems=result.data;
         diagnostics.mediaReturned+=mediaItems.length;
         for(const media of mediaItems) {
           const text=String(media.caption || "");
@@ -322,14 +334,14 @@ async function instagram(oauthAccessToken) {
           diagnostics.mediaMatchingOyo++;
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
           const item={id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true};
-          // Bound comment reads to ten matched media items and 25 comments per item per run.
-          if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<10 && media.id) {
-            diagnostics.commentPostsChecked++;
+          if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
-              const comments=await fetchJson(metaGraphUrl(media.id+"/comments",{
-                fields:"id,text,timestamp",limit:25,access_token:page.access_token
-              }));
-              for(const comment of comments.data || []) {
+              const comments=await fetchMetaEdge(metaGraphUrl(media.id+"/comments",{
+                fields:"id,text,timestamp",limit:META_COMMENTS_PER_POST,access_token:page.access_token
+              }),META_COMMENTS_PER_POST,1);
+              diagnostics.commentPostsChecked++;
+              diagnostics.commentPostIdsAttempted.push(String(media.id));
+              for(const comment of comments.data) {
                 if(!comment.id || !comment.text) continue;
                 item.replies.push({id:comment.id,parentId:media.id,depth:1,text:String(comment.text),author:"",url:media.permalink,publishedAt:comment.timestamp || null});
               }
@@ -348,7 +360,7 @@ async function instagram(oauthAccessToken) {
       }
     }
     diagnostics.accountLimitReached=linked.length>20;
-    return {configured:true,posts,diagnostics,note:"Instagram collection checks only professional accounts linked to accessible Pages. When instagram_manage_comments is granted, up to 25 comments are collected for at most 10 matching media items per run. Commenter identities are not stored; private content is not collected."};
+    return {configured:true,posts,diagnostics,note:"Instagram collection checks professional accounts linked to authorized Pages, reads up to 200 recent media items per account, and up to 100 comments on each of 20 matching media items per run. Completed media IDs rotate across collection runs for 24 hours. Commenter identities are not stored; private content is not collected."};
   } catch(error) {
     return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Instagram diagnostics could not complete; see the safe Meta Graph error fields."};
   }
@@ -436,7 +448,7 @@ async function gdelt() {
 }
 
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken,credentials), instagram:()=>instagram(credentials.accessToken,credentials), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }
