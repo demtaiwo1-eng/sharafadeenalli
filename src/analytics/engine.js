@@ -22,6 +22,18 @@ const OYO_LOCATIONS = [
 
 const POSITIVE = new Set(["good","great","excellent","improved","improvement","completed","delivered","success","successful","benefit","beneficial","support","supported","commend","commendable","progress","progressive","working","resolved","peaceful","better","well done"]);
 const NEGATIVE = new Set(["bad","poor","failed","failure","delay","delayed","abandoned","corrupt","corruption","crisis","problem","problems","unsafe","insecurity","violence","worse","worsening","unfair","neglect","neglected","suffering","shortage","broken","collapse","disappointed","disappointing"]);
+const ISSUE_RESPONSE_GUIDANCE = {
+  governance: "Publish source-linked decisions, responsible agencies, implementation dates and a public progress register.",
+  infrastructure: "Publish location-specific project status, approved budget, contractor, milestones and independently verifiable completion evidence.",
+  education: "Publish school-level infrastructure, staffing and learning-support indicators, with clear timelines for identified gaps.",
+  health: "Publish facility coverage, staffing, essential-medicine availability and verified service-delivery indicators.",
+  agriculture: "Publish transparent information on extension services, input distribution, market access and verified programme outcomes.",
+  jobs_economy: "Publish programme eligibility, budgets, participant totals and independently checkable employment or business outcomes.",
+  security: "Use verified incident data, explain response responsibilities and publish practical community-safety and justice-service updates.",
+  environment: "Publish water, sanitation, drainage and flood-risk status by location, with maintenance schedules and responsible agencies.",
+  public_finance: "Compare approved budgets with actual spending, publish procurement records and explain material variances.",
+  representation: "Publish legislative activity, constituency project status, budget sources and evidence of completed work."
+};
 
 function containsPlace(text, place) {
   const pattern = place.trim().split(/\s+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
@@ -88,6 +100,13 @@ function aggregatePosts(posts) {
 }
 function buildReport(type, aggregate, days) {
   const topIssues = aggregate.issueMap.slice(0, 5);
+  const publicIssueRecommendations = topIssues.map((issue,index)=>({
+    priority:index+1,
+    issue:issue.label,
+    sampledMentions:issue.posts,
+    recommendedPublicAction:ISSUE_RESPONSE_GUIDANCE[issue.key] || "Publish a verified, source-linked status update and identify the responsible public institution.",
+    interpretation:"This priority reflects frequency in the collected public sample, not representative public opinion or voter preference."
+  }));
   const limitations = [
     "This is a descriptive analysis of the public posts currently collected, not a representative survey of Oyo residents.",
     "Geographic labels require an explicit Oyo place-name match; absence of a place-name does not prove the post is unrelated to Oyo.",
@@ -103,6 +122,7 @@ function buildReport(type, aggregate, days) {
     platformCounts: aggregate.platformCounts,
     dailyTrend: aggregate.dailyTrend,
     topIssues,
+    publicIssueRecommendations,
     evidenceSample: aggregate.classifiedPosts.slice(0, 50)
   };
   if (type === "swot") {
@@ -140,7 +160,7 @@ function buildReport(type, aggregate, days) {
     reportType: type,
     title: type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) + " — Oyo public discourse",
     scope: { geography: "Oyo State, Nigeria", anchor: "Sarafadeen Alli", periodDays: days },
-    methodology: { version: "descriptive-rules-v1", sampleSize: aggregate.sampleSize, aggregateOnly: true },
+    methodology: { version: "descriptive-rules-v1", sampleSize: aggregate.sampleSize, aggregateOnly: true, recommendations: "issue-based public-information and service-accountability actions; no individual voter profiling or targeted political persuasion" },
     findings, limitations
   };
 }
