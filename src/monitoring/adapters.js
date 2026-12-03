@@ -238,7 +238,7 @@ function metaErrorDiagnostic(error) {
 }
 async function facebook(oauthAccessToken, credentials={}) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,postsMatchedByPageIdentity:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[]};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,pagesChecked:0,apiPostsReturned:0,postsMatchingOyo:0,postsMatchedByPageIdentity:0,pagesWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[],postsCollected:0,postsOutsideOyoContext:0};
   const skipIds=new Set((credentials.skipPostIds||[]).map(String));
   try {
     const [identity,permissions,pages]=await Promise.all([
@@ -266,9 +266,14 @@ async function facebook(oauthAccessToken, credentials={}) {
         for(const post of pagePosts) {
           const text=String(post.message || "");
           const identityMatch=exactAnchor(page.name);
-          if(!text || !post.permalink_url || !post.created_time || (!isOyoSocialItem(text) && !identityMatch)) continue;
-          diagnostics.postsMatchingOyo++;
+          const oyoContext=isOyoSocialItem(text) || identityMatch;
+          if(!post.permalink_url || !post.created_time) continue;
+          diagnostics.postsCollected++;
+          if(oyoContext) diagnostics.postsMatchingOyo++;
+          else diagnostics.postsOutsideOyoContext++;
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
+          // Every post on a Page explicitly authorised by the connected user is eligible.
+          // Oyo relevance remains a separate analytics label; it is not used to drop comments.
           const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
@@ -296,14 +301,14 @@ async function facebook(oauthAccessToken, credentials={}) {
       }
     }
     diagnostics.pageLimitReached=pages.length>20;
-    return {configured:true,posts,diagnostics,note:"Facebook collection reads up to 200 recent posts per accessible Page (20 Pages maximum) and up to 100 comments on each of 20 matched posts per run. Completed post IDs rotate across collection runs for 24 hours to avoid repeatedly reading only the newest posts. Commenter identities are not stored; only authorized Page-owned content is collected."};
+    return {configured:true,posts,diagnostics,note:"Facebook collection reads up to 200 recent posts per accessible Page (20 Pages maximum) and up to 100 comments on each of 25 posts per run. It includes all posts on Pages explicitly authorised by the connected user; Oyo relevance is labelled separately in analytics. Completed post IDs rotate across collection runs for 24 hours to avoid repeatedly reading only the newest posts. Commenter identities are not stored; only authorized Page-owned content is collected."};
   } catch(error) {
     return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Facebook diagnostics could not complete; see the safe Meta Graph error fields."};
   }
 }
 async function instagram(oauthAccessToken, credentials={}) {
   if(!oauthAccessToken) return {configured:false,posts:[],note:"No saved Facebook Login for Business OAuth token is available.",diagnostics:{tokenAvailable:false}};
-  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,mediaMatchedByAccountIdentity:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[]};
+  const diagnostics={tokenAvailable:true,identityValidated:false,grantedPermissions:[],missingPermissions:[],pagesFound:0,linkedInstagramAccounts:0,accountsChecked:0,mediaReturned:0,mediaMatchingOyo:0,mediaMatchedByAccountIdentity:0,accountsWithErrors:0,commentPermissionReady:false,commentPostsChecked:0,commentsReturned:0,commentFetchErrors:0,commentPostIdsAttempted:[],mediaCollected:0,mediaOutsideOyoContext:0};
   const skipIds=new Set((credentials.skipPostIds||[]).map(String));
   try {
     const [identity,permissions,pages]=await Promise.all([
@@ -330,9 +335,14 @@ async function instagram(oauthAccessToken, credentials={}) {
         for(const media of mediaItems) {
           const text=String(media.caption || "");
           const identityMatch=exactAnchor(page.name) || exactAnchor(media.username);
-          if(!text || !media.permalink || !media.timestamp || (!isOyoSocialItem(text) && !identityMatch)) continue;
-          diagnostics.mediaMatchingOyo++;
+          const oyoContext=isOyoSocialItem(text) || identityMatch;
+          if(!media.permalink || !media.timestamp) continue;
+          diagnostics.mediaCollected++;
+          if(oyoContext) diagnostics.mediaMatchingOyo++;
+          else diagnostics.mediaOutsideOyoContext++;
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
+          // All media on a linked professional account authorised by the user is eligible.
+          // Oyo relevance is classified separately so the report can disclose unconfirmed geography.
           const item={id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
@@ -360,7 +370,7 @@ async function instagram(oauthAccessToken, credentials={}) {
       }
     }
     diagnostics.accountLimitReached=linked.length>20;
-    return {configured:true,posts,diagnostics,note:"Instagram collection checks professional accounts linked to authorized Pages, reads up to 200 recent media items per account, and up to 100 comments on each of 20 matching media items per run. Completed media IDs rotate across collection runs for 24 hours. Commenter identities are not stored; private content is not collected."};
+    return {configured:true,posts,diagnostics,note:"Instagram collection checks professional accounts linked to authorized Pages, reads up to 200 recent media items per account, and up to 100 comments on each of 25 media items per run. It includes media on the linked account; Oyo relevance is labelled separately in analytics. Completed media IDs rotate across collection runs for 24 hours. Commenter identities are not stored; private content is not collected."};
   } catch(error) {
     return {configured:true,posts:[],diagnostics:{...diagnostics,...metaErrorDiagnostic(error)},note:"Instagram diagnostics could not complete; see the safe Meta Graph error fields."};
   }
