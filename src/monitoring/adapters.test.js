@@ -300,3 +300,78 @@ test("Meta adapters use a connected public page identity as subject context", as
   assert.deepEqual(ig.posts.map(post=>post.id),["ig-account-identity"]);
   assert.equal(ig.diagnostics.mediaMatchedByAccountIdentity,1);
 });
+
+
+test("Meta adapters read authorized comments, indexable text, and rotate completed post IDs", async (t) => {
+  const originalFetch=global.fetch;
+  const originalPostLimit=process.env.META_COMMENT_POSTS_PER_RUN;
+  const originalCommentLimit=process.env.META_COMMENTS_PER_POST;
+  delete process.env.META_COMMENT_POSTS_PER_RUN;
+  delete process.env.META_COMMENTS_PER_POST;
+  t.after(()=>{
+    global.fetch=originalFetch;
+    if(originalPostLimit===undefined) delete process.env.META_COMMENT_POSTS_PER_RUN;
+    else process.env.META_COMMENT_POSTS_PER_RUN=originalPostLimit;
+    if(originalCommentLimit===undefined) delete process.env.META_COMMENTS_PER_POST;
+    else process.env.META_COMMENTS_PER_POST=originalCommentLimit;
+  });
+  const calls=[];
+  global.fetch=async(input)=>{
+    const url=new URL(String(input));
+    calls.push(url);
+    const json=(body)=>new Response(JSON.stringify(body),{status:200,headers:{"content-type":"application/json"}});
+    if(url.pathname.endsWith("/me")) return json({id:"user-1"});
+    if(url.pathname.endsWith("/me/permissions")) return json({data:[
+      {permission:"pages_show_list",status:"granted"},
+      {permission:"pages_read_engagement",status:"granted"},
+      {permission:"pages_read_user_content",status:"granted"},
+      {permission:"instagram_basic",status:"granted"},
+      {permission:"instagram_manage_comments",status:"granted"}
+    ]});
+    if(url.pathname.endsWith("/me/accounts")) return json({data:[{
+      id:"page-1",name:"Senator Sarafadeen Alli",access_token:"page-token",
+      instagram_business_account:{id:"ig-1"}
+    }]});
+    if(url.pathname.endsWith("/page-1/posts")) {
+      assert.equal(url.searchParams.get("limit"),"100");
+      return json({data:[
+        {id:"fb-post-1",message:"Public meeting in Oyo State",permalink_url:"https://facebook.com/p/1",created_time:"2026-12-03T10:00:00+0000"},
+        {id:"fb-post-2",message:"Community health programme in Ibadan",permalink_url:"https://facebook.com/p/2",created_time:"2026-12-03T10:01:00+0000"}
+      ]});
+    }
+    if(url.pathname.endsWith("/fb-post-1/comments")) {
+      assert.equal(url.searchParams.get("limit"),"100");
+      return json({data:[
+        {id:"fb-comment-1",message:"Please improve primary healthcare in Oyo",created_time:"2026-12-03T10:05:00+0000"},
+        {id:"fb-comment-2",message:"We need safer roads in Ibadan",created_time:"2026-12-03T10:06:00+0000"}
+      ]});
+    }
+    if(url.pathname.endsWith("/fb-post-2/comments")) return json({data:[
+      {id:"fb-comment-3",message:"More health centres are needed",created_time:"2026-12-03T10:07:00+0000"}
+    ]});
+    if(url.pathname.endsWith("/ig-1/media")) return json({data:[
+      {id:"ig-post-1",caption:"Sarafadeen Alli community update in Oyo",permalink:"https://instagram.com/p/ig1",timestamp:"2026-12-03T11:00:00+0000",username:"public_account"}
+    ]});
+    if(url.pathname.endsWith("/ig-post-1/comments")) {
+      assert.equal(url.searchParams.get("limit"),"100");
+      return json({data:[
+        {id:"ig-comment-1",text:"We need better schools in Ibadan",timestamp:"2026-12-03T11:05:00+0000"}
+      ]});
+    }
+    throw new Error("unexpected_graph_api_path: "+url.pathname);
+  };
+  const facebook=await runAdapter("facebook",{accessToken:"user-token"});
+  const instagram=await runAdapter("instagram",{accessToken:"user-token"});
+  assert.equal(facebook.diagnostics.commentPermissionReady,true);
+  assert.equal(facebook.diagnostics.commentPostsChecked,2);
+  assert.equal(facebook.diagnostics.commentsReturned,3);
+  assert.deepEqual(facebook.diagnostics.commentPostIdsAttempted,["fb-post-1","fb-post-2"]);
+  assert.deepEqual(facebook.posts.flatMap(post=>post.replies).map(comment=>comment.id),["fb-comment-1","fb-comment-2","fb-comment-3"]);
+  assert.equal(instagram.diagnostics.commentPermissionReady,true);
+  assert.equal(instagram.diagnostics.commentPostsChecked,1);
+  assert.equal(instagram.diagnostics.commentsReturned,1);
+  assert.deepEqual(instagram.diagnostics.commentPostIdsAttempted,["ig-post-1"]);
+  assert.equal(instagram.posts[0].replies[0].text,"We need better schools in Ibadan");
+  assert.ok(calls.some(url=>url.pathname.endsWith("/fb-post-1/comments")));
+  assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
+});
