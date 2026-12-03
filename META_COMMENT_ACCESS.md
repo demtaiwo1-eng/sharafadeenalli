@@ -38,7 +38,7 @@ If Meta does not offer either missing permission in the configuration, the restr
 - Comment text is stored in `social_threads`; extracted terms are indexed in `post_keywords`.
 - Commenter names and profile identifiers are deliberately not stored.
 
-Limits can be adjusted with `META_COMMENT_POSTS_PER_RUN` (maximum 50) and `META_COMMENTS_PER_POST` (maximum 100). Meta API quotas, Page access, comment settings, app review, and Graph API limits still apply.
+Limits can be adjusted with `META_COMMENT_POSTS_PER_RUN` (default 25; maximum 50) and `META_COMMENTS_PER_POST` (maximum 100). Meta API quotas, Page access, comment settings, app review, and Graph API limits still apply.
 
 ## Analytics boundary
 
