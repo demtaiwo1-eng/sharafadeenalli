@@ -1,4 +1,4 @@
-function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [], days = 30 }) {
+function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [], days = 30, periodLabel = null }) {
   const totalPosts = posts.length;
   const totalComments = posts.reduce((sum, post) => sum + Math.max(0, Number(post.commentCount) || 0), 0);
   const postsWithComments = posts.filter(post => Number(post.commentCount) > 0).length;
@@ -51,7 +51,7 @@ function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [],
   return {
     reportType:"performance",
     title:"Post, hashtag and comment performance",
-    scope:{ geography:"Oyo State, Nigeria", periodDays:days },
+    scope:{ geography:"Oyo State, Nigeria", periodDays:days, periodLabel:periodLabel || (days == null ? "All-time" : "Last " + days + " days") },
     sample:{ posts:totalPosts, comments:totalComments, postsWithComments, questionComments },
     formulas:{
       commentsPerPost:"total collected comments ÷ collected posts",

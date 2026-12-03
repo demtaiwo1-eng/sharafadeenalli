@@ -472,25 +472,26 @@ app.get("/v1/monitoring/analytics", dbRequired, async (req, res, next) => {
 
 app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
   try {
-    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),90);
+    const allTime=String(req.query.period||"").toLowerCase()==="all";
+    const days=allTime?null:Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),90);
     const [postResult,hashtagResult,commentResult]=await Promise.all([
       pool.query(
-        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\", COUNT(st.id) FILTER (WHERE position('?' in st.content)>0 OR position('？' in st.content)>0)::int AS \"questionCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND sp.verification_status <> 'excluded' AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
+        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\", COUNT(st.id) FILTER (WHERE position('?' in st.content)>0 OR position('？' in st.content)>0)::int AS \"questionCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND ($1::int IS NULL OR st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND sp.verification_status <> 'excluded' AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
         [days]
       ),
       pool.query(
-        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id LEFT JOIN social_posts comment_root ON comment_root.id=st.root_post_id WHERE pk.term_type='hashtag' AND pk.normalized_keyword ~ '[[:alpha:]]' AND (sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND ((sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') OR (comment_root.platform IN ('youtube','facebook','instagram') OR comment_root.post_text ~* '(sarafadeen|sharafadeen)')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
+        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id LEFT JOIN social_posts comment_root ON comment_root.id=st.root_post_id WHERE pk.term_type='hashtag' AND pk.normalized_keyword ~ '[[:alpha:]]' AND ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND ((sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') OR (comment_root.platform IN ('youtube','facebook','instagram') OR comment_root.post_text ~* '(sarafadeen|sharafadeen)')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
         [days]
       ),
       pool.query(
-        "SELECT st.id, st.root_post_id AS \"rootPostId\", st.platform, st.content AS text, st.published_at AS \"publishedAt\" FROM social_threads st JOIN social_posts sp ON sp.id=st.root_post_id WHERE sp.published_at >= NOW()-($1::int*INTERVAL '1 day') AND (st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') ORDER BY st.published_at DESC NULLS LAST LIMIT 5000",
+        "SELECT st.id, st.root_post_id AS \"rootPostId\", st.platform, st.content AS text, st.published_at AS \"publishedAt\" FROM social_threads st JOIN social_posts sp ON sp.id=st.root_post_id WHERE ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND ($1::int IS NULL OR st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') ORDER BY st.published_at DESC NULLS LAST LIMIT 5000",
         [days]
       )
     ]);
     const posts=postResult.rows.map(post=>({...post,commentCount:Number(post.commentCount)||0,questionCount:Number(post.questionCount)||0}));
     const commentRows=commentResult.rows;
     const commentThemes=aggregatePosts(commentRows).issueMap;
-    const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days});
+    const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days,periodLabel:allTime?"All-time":"Last "+days+" days"});
     res.set("Cache-Control","no-store");
     res.json(report);
   }catch(error){next(error);}
@@ -539,6 +540,8 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               grantedPermissions:d.grantedPermissions || [],
               missingPermissions:d.missingPermissions || [],
               commentPermissionReady:Boolean(d.commentPermissionReady),
+              commentAccessStatus:d.commentAccessStatus || null,
+              commentAccessNextStep:d.commentAccessNextStep || null,
               missingCommentPermissions:d.missingCommentPermissions || [],
               commentPostsChecked:d.commentPostsChecked ?? 0,
               commentsReturned:d.commentsReturned ?? 0,
