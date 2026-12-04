@@ -137,13 +137,14 @@ function createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSo
       const normalized = canonicalizePublicUrl(req.body?.url);
       if (!normalized) return res.status(400).json({ error: "https_public_url_from_supported_platform_required" });
       const platform = identifyPlatform(normalized.host);
-      const existing = await pool.query("SELECT id,status FROM monitoring_url_submissions WHERE platform=$1 AND canonical_url=$2", [platform, normalized.canonicalUrl]);
-      if (existing.rowCount) return res.status(200).json({ id: existing.rows[0].id, status: "duplicate", existingStatus: existing.rows[0].status, note: "This public URL has already been submitted." });
-
       const created = await pool.query(
-        "INSERT INTO monitoring_url_submissions(submitted_url,canonical_url,platform,status) VALUES($1,$2,$3,'processing') RETURNING id",
+        "INSERT INTO monitoring_url_submissions(submitted_url,canonical_url,platform,status) VALUES($1,$2,$3,'processing') ON CONFLICT(platform,canonical_url) DO NOTHING RETURNING id",
         [String(req.body.url).trim().slice(0, 2000), normalized.canonicalUrl, platform]
       );
+      if (!created.rowCount) {
+        const existing = await pool.query("SELECT id,status FROM monitoring_url_submissions WHERE platform=$1 AND canonical_url=$2", [platform, normalized.canonicalUrl]);
+        return res.status(200).json({ id: existing.rows[0]?.id || null, status: "duplicate", existingStatus: existing.rows[0]?.status || null, note: "This public URL has already been submitted." });
+      }
       const submissionId = created.rows[0].id;
       try {
         if (platform === "unsupported") {
