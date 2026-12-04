@@ -1,6 +1,13 @@
 name: CampTech public web discovery
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/public_web_discovery.py"
+      - "test_public_web_discovery.py"
+      - "scripts/presence_kpi_selenium_smoke.py"
+      - ".github/workflows/public-web-discovery.yml"
   workflow_dispatch:
   schedule:
     - cron: "17 */6 * * *"
