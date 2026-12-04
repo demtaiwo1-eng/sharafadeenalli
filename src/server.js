@@ -394,6 +394,10 @@ async function runFastPublicSearch(){
   fastPublicSearchLast={...fastPublicSearchLast,status:"running",lastCheckedAt:startedAt.toISOString(),error:null};
   try{
     const result=await runAdapter("bluesky");
+    if(!result.configured){
+      fastPublicSearchLast={status:"not_configured",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:null,note:result.note||"Bluesky search credentials are not configured."};
+      return;
+    }
     for(const item of (result.posts||[])){
       if(!item.url||!validUrl(item.url)||!item.publishedAt||Number.isNaN(Date.parse(item.publishedAt)))continue;
       await storeSocialPost({platform:"bluesky",externalId:String(item.id||item.url).slice(0,240),postUrl:item.url,authorHandle:item.author||"",postText:item.text||"",publishedAt:item.publishedAt,queryMatched:true});
