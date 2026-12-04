@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_messages (
 );
 CREATE INDEX IF NOT EXISTS whatsapp_messages_phone_created_idx
   ON public.whatsapp_messages(phone_number,created_at DESC);
-CREATE INDEX IF NOT EXISTS public.whatsapp_messages_status_idx
+CREATE INDEX IF NOT EXISTS whatsapp_messages_status_idx
   ON public.whatsapp_messages(status,created_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.whatsapp_webhook_events (
