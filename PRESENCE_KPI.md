@@ -60,7 +60,12 @@ All routes are protected by the existing `ADMIN_API_TOKEN` middleware:
 - `GET /v1/admin/presence/criteria`
 - `GET /v1/admin/presence/evidence`
 - `POST /v1/admin/presence/evidence`
+- `POST /v1/admin/presence/from-editorial` — generates pending evidence for `verified_public_updates`, `source_attribution` or `public_activity_evidence` from the complete rolling 30-day editorial sample. The API calculates the numerator and denominator from the latest editorial decision per post; the operator cannot supply the counts. It records a representative public source URL and up to 20 sample source links in the audit note. It never verifies the KPI evidence automatically.
 - `POST /v1/admin/presence/evidence/:id/review`
 - `GET /v1/admin/presence/audit/:id`
 
 Migration 008 is additive and idempotent. The startup migration script applies only this new migration inside a transaction after confirming the initial CampTech schema exists. It does not reset, truncate or replace existing application tables.
+
+## Editorial-to-KPI evidence bridge
+
+The editorial bridge is an evidence-generation aid, not an advertising-performance shortcut. It considers all collected, non-excluded posts published in the rolling 30-day period and uses only each post's latest human editorial decision. The selected criterion determines the numerator rule; the denominator remains the full eligible sample. If there is no recent sample or no public source URL, no evidence record is created. A successful submission is still `pending`, earns zero points and requires a separate KPI reviewer. Ad spend, impressions, reach and interactions do not establish service delivery and are not used by this bridge.
