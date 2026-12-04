@@ -30,7 +30,7 @@ app.use(cors({ origin(origin, cb) {
   if (!origin || origins.includes(origin)) return cb(null, true);
   return cb(new Error("Origin not allowed"));
 }, methods: ["GET", "POST", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] }));
-app.use(express.json({ limit: "64kb" }));
+app.use(express.json({ limit: "64kb", verify(req, res, buffer) { req.rawBody = Buffer.from(buffer); } }));
 app.use("/v1", rateLimit({ windowMs: 60000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
 
 function dbRequired(req, res, next) {
@@ -322,7 +322,7 @@ async function runConfiguredAdapter(name) {
     }
     if(!result.configured) status="partial";
     if(providerDiagnostics) {
-      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.commentFetchErrors || 0);
+      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.publicPageErrors || providerDiagnostics.insightsErrors || providerDiagnostics.commentFetchErrors || 0);
       errors += providerErrors;
       const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
       const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
@@ -381,6 +381,49 @@ async function syncPublicSources() {
     sourceSyncBusy = false;
   }
 }
+
+const META_WEBHOOK_CALLBACK_URL="https://camptech-oyo-api.onrender.com/v1/webhooks/meta";
+app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  res.json({
+    callbackUrl:META_WEBHOOK_CALLBACK_URL,
+    verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
+    appSecretConfigured:Boolean(process.env.META_APP_SECRET),
+    systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
+    supportedObjects:["page","instagram"],
+    pageSubscriptions:["feed"],
+    instagramSubscriptions:["comments","mentions"],
+    requiredPagePermissions:["pages_show_list","pages_manage_metadata"],
+    requiredInstagramPermissions:["instagram_manage_comments","pages_manage_metadata"],
+    note:"Meta must verify this callback and each Page/professional account must be subscribed in the Meta app. Webhook events trigger a fresh permitted collector run; they do not grant access by themselves."
+  });
+});
+app.get("/v1/webhooks/meta",(req,res)=>{
+  const mode=String(req.query["hub.mode"]||"");
+  const token=String(req.query["hub.verify_token"]||"");
+  const challenge=String(req.query["hub.challenge"]||"");
+  const expected=String(process.env.META_WEBHOOK_VERIFY_TOKEN||"");
+  if(mode==="subscribe" && expected && token===expected && challenge.length<=500) return res.status(200).type("text/plain").send(challenge);
+  return res.sendStatus(403);
+});
+app.post("/v1/webhooks/meta",dbRequired,(req,res)=>{
+  const secret=String(process.env.META_APP_SECRET||"");
+  const signature=String(req.get("x-hub-signature-256")||"");
+  if(!secret || !req.rawBody || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return res.sendStatus(401);
+  const crypto=require("node:crypto");
+  const expected="sha256="+crypto.createHmac("sha256",secret).update(req.rawBody).digest("hex");
+  const supplied=Buffer.from(signature,"utf8"), calculated=Buffer.from(expected,"utf8");
+  if(supplied.length!==calculated.length || !crypto.timingSafeEqual(supplied,calculated)) return res.sendStatus(401);
+  const object=String(req.body?.object||"");
+  const provider=object==="instagram"?"instagram":object==="page"?"facebook":null;
+  if(!provider) return res.status(200).json({received:true,ignored:true,reason:"unsupported_object"});
+  if(sourceSyncBusy) return res.status(200).json({received:true,collectionStarted:false,reason:"collection_already_running"});
+  sourceSyncBusy=true;
+  res.status(200).json({received:true,collectionStarted:true,provider});
+  void runConfiguredAdapter(provider).catch(error=>{
+    console.warn(JSON.stringify({level:"warn",source:"meta_webhook_collection",provider,message:error.message}));
+  }).finally(()=>{sourceSyncBusy=false;});
+});
 
 
 app.get("/v1/monitoring/scope", (req, res) => {
@@ -547,6 +590,18 @@ app.get("/v1/admin/monitoring/collection-runs", dbRequired, adminRequired, async
   } catch(error){next(error);}
 });
 
+app.get("/v1/monitoring/page-watchlist", (req,res) => {
+  const ids=[...new Set(String(process.env.META_WATCH_PAGE_IDS||"").split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^\d{5,30}$/.test(x)))].slice(0,25);
+  res.set("Cache-Control","no-store");
+  res.json({
+    configured:ids.length>0,
+    count:ids.length,
+    pageIds:ids,
+    accessRequirement:"Pages you do not manage require Meta Page Public Content Access approval. A configured Page ID is not proof that Meta has granted access.",
+    setup:"Set META_WATCH_PAGE_IDS in the backend environment as comma-separated public Facebook Page IDs, then redeploy."
+  });
+});
+
 app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   try {
     const result=await pool.query(
@@ -602,6 +657,16 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               graphProviderType:d.lastGraphError?.providerType || null,
               graphProviderSubcode:d.lastGraphError?.providerSubcode || null,
               pageLimitReached:Boolean(d.pageLimitReached),
+              publicPagesConfigured:d.publicPagesConfigured ?? 0,
+              publicPagesChecked:d.publicPagesChecked ?? 0,
+              publicPageErrors:d.publicPageErrors ?? 0,
+              publicPageAccessStatus:d.publicPageAccessStatus || null,
+              publicPageSystemUserToken:Boolean(d.publicPageSystemUserToken),
+              insightsPagesConfigured:d.insightsPagesConfigured ?? 0,
+              insightsPagesChecked:d.insightsPagesChecked ?? 0,
+              insightsErrors:d.insightsErrors ?? 0,
+              insightsPermissionReady:Boolean(d.insightsPermissionReady),
+              pageInsights:Array.isArray(d.pageInsights)?d.pageInsights:[],
               accountLimitReached:Boolean(d.accountLimitReached)
             };
           } catch {}

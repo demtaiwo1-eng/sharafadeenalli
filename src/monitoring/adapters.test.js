@@ -1,6 +1,8 @@
-const test = require("node:test");
+const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const { runAdapter } = require("./adapters");
+
+describe("monitoring adapter tests (shared fetch mock)", { concurrency: false }, () => {
 
 test("RSS collector keeps official Oyo updates and Oyo-relevant newsroom items only", async (t) => {
   const originalFetch = global.fetch;
@@ -24,8 +26,10 @@ test("RSS collector keeps official Oyo updates and Oyo-relevant newsroom items o
   const item = (title, link, date, description = "") =>
     `<item><title>${title}</title><link>${link}</link><pubDate>${date}</pubDate><description>${description}</description></item>`;
 
+  const requestedFeeds = [];
   global.fetch = async (input) => {
     const url = String(input);
+    requestedFeeds.push(url);
     if (url.includes("oyostate.gov.ng")) {
       return feed(item("Oyo Govt commissions solar project at Iseyin", "https://oyostate.gov.ng/solar-project", "Mon, 30 Nov 2026 12:52:20 +0000"));
     }
@@ -41,7 +45,7 @@ test("RSS collector keeps official Oyo updates and Oyo-relevant newsroom items o
 
   const result = await runAdapter("news_rss");
   assert.equal(result.configured, true);
-  assert.equal(result.posts.length, 2);
+  assert.equal(result.posts.length, 2, JSON.stringify({ result, requestedFeeds, configuredFeeds: process.env.NEWS_RSS_FEEDS }));
   assert.ok(result.posts.some(post => post.url === "https://oyostate.gov.ng/solar-project"));
   assert.ok(result.posts.some(post => post.url === "https://www.channelstv.com/ibadan-roads"));
   assert.ok(result.posts.every(post => post.queryMatched === true));
@@ -379,4 +383,5 @@ test("Meta adapters read authorized comments, indexable text, and rotate complet
   assert.equal(instagram.posts[0].replies[0].text,"We need better schools in Ibadan");
   assert.ok(calls.some(url=>url.pathname.endsWith("/fb-post-1/comments")));
   assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
+});
 });

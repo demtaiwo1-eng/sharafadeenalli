@@ -21,6 +21,23 @@ test("calculates transparent post and comment ratios",()=>{
  assert.equal(report.topHashtags[0].sampleReliable,false);
 });
 
+
+test("calculates mention velocity and seven-day discussion growth from dated posts",()=>{
+ const now=new Date("2026-12-04T12:00:00.000Z");
+ const posts=[
+  ...[1,2,3,4,5].map((day,index)=>({publishedAt:new Date(now.getTime()-day*86400000).toISOString(),commentCount:0,questionCount:0})),
+  ...[8,9].map(day=>({publishedAt:new Date(now.getTime()-day*86400000).toISOString(),commentCount:0,questionCount:0}))
+ ];
+ const report=buildPerformanceReport({posts,hashtags:[],commentThemes:[],days:30,now});
+ assert.equal(report.metrics.mentionVelocityPerDay,Number((7/30).toFixed(2)));
+ assert.equal(report.metrics.recent7Posts,5);
+ assert.equal(report.metrics.previous7Posts,2);
+ assert.equal(report.metrics.discussionGrowthPct,150);
+ assert.ok(report.recommendations.some(item=>item.title==="Discussion volume is rising"));
+ assert.equal(report.metrics.responseTimeMedianHours,null);
+ assert.equal(report.metrics.contentInteractionRatePct,null);
+});
+
 test("does not invent performance conclusions from empty data",()=>{
  const report=buildPerformanceReport({posts:[],hashtags:[],commentThemes:[]});
  assert.equal(report.sample.posts,0);
