@@ -314,7 +314,6 @@ async function facebook(oauthAccessToken, credentials={}) {
     diagnostics.publicPageSystemUserToken=Boolean(process.env.META_SYSTEM_USER_TOKEN);
     diagnostics.publicPagesChecked=0;
     diagnostics.publicPageErrors=0;
-    diagnostics.publicPageIds=publicPageIds;
     const managedIds=new Set(pages.map(page=>String(page.id)));
     for(const pageId of publicPageIds) {
       if(managedIds.has(pageId)) continue;
