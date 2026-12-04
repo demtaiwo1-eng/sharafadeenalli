@@ -10,6 +10,7 @@ const { aggregatePosts, buildReport } = require("./analytics/engine");
 const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
 const { matchSubject } = require("./monitoring/subject-matcher");
+const { createEditorialRouter } = require("./review/editorial");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -71,6 +72,7 @@ function adminRequired(req, res, next) {
   if (a.length !== b.length || !require("node:crypto").timingSafeEqual(a, b)) return res.status(401).json({ error: "unauthorized" });
   next();
 }
+app.use("/v1/admin/editorial", adminRequired, createEditorialRouter({ express, pool }));
 function validUrl(value) {
   try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol); } catch { return false; }
 }
