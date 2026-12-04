@@ -91,7 +91,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         : sources;
       const sourceList = relevantSources.slice(0, 20)
         .map(source => `${source.postId}: ${source.url}`)
-        .join("\\n");
+        .join("\n");
       const ruleDescriptions = {
         verified_public_updates: "PASS when at least 75% of all sampled posts have a public HTTP(S) source URL.",
         source_attribution: "PASS when at least 75% of all sampled posts have a public URL and at least 40 characters of post text.",
@@ -111,8 +111,8 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       ].join("\\n");
 
       const evidenceUrl = criterionKey === "public_activity_evidence"
-        ? (row.representative_subject_url || row.representative_url)
-        : row.representative_url;
+        ? (row.representative_subject_url || "https://camptech-oyo-api.onrender.com/v1/monitoring/report")
+        : (row.representative_url || "https://camptech-oyo-api.onrender.com/v1/monitoring/report");
       const client = await pool.connect();
       let evidence;
       try {
@@ -129,7 +129,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
             observed_at AS "observedAt",valid_until AS "validUntil",evaluated_at AS "evaluatedAt"
         `, [
           criterionKey, numerator, denominator,
-          evidenceUrl || "https://camptech-oyo-api.onrender.com/v1/monitoring/report",
+          evidenceUrl,
           notes.slice(0, 3000), observedAt.toISOString(), validUntil.toISOString(), submittedBy,
           passed ? "auto_pass" : "auto_fail",
           JSON.stringify([{
