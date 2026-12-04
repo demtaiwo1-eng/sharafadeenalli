@@ -662,6 +662,11 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               publicPageErrors:d.publicPageErrors ?? 0,
               publicPageAccessStatus:d.publicPageAccessStatus || null,
               publicPageSystemUserToken:Boolean(d.publicPageSystemUserToken),
+              insightsPagesConfigured:d.insightsPagesConfigured ?? 0,
+              insightsPagesChecked:d.insightsPagesChecked ?? 0,
+              insightsErrors:d.insightsErrors ?? 0,
+              insightsPermissionReady:Boolean(d.insightsPermissionReady),
+              pageInsights:Array.isArray(d.pageInsights)?d.pageInsights:[],
               accountLimitReached:Boolean(d.accountLimitReached)
             };
           } catch {}
