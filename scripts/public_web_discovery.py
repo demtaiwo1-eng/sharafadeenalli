@@ -40,6 +40,8 @@ SEEDS = [
     "Oyo State",
     "Oyo",
     "APC Oyo",
+    "Oyo State APC",
+    "Oyo APC",
     '"All Progressives Congress" Oyo',
 ]
 EXPANSION_TERMS = [
