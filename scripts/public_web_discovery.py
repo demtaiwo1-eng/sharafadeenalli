@@ -84,10 +84,10 @@ def is_relevant_term(value: str) -> bool:
         return False
     if re.search(r"^(ai mode|next|previous|past (24 hours|week|month|year)|images|videos|maps|news|shopping|tools|filters?)$", phrase, re.I):
         return False
-    if re.search(r"\\b(oyo rooms?|oyo hotels?|oyorooms)\\b", phrase, re.I):
+    if re.search(r"\b(oyo rooms?|oyo hotels?|oyorooms)\b", phrase, re.I):
         return False
     return bool(re.search(
-        r"(sarafadeen|sharafadeen|sarafadin|sharafadin|senator\\s+(alli|ali)|\\balli\\b|\\bali\\b|\\boyo\\b|ibadan|ogbomosho|ogbomoso|ibarapa|oke[- ]ogun|apc|national assembly|constituency|public service|press release)",
+        r"(sarafadeen|sharafadeen|sarafadin|sharafadin|senator\s+(alli|ali)|\balli\b|\bali\b|\boyo\b|ibadan|ogbomosho|ogbomoso|ibarapa|oke[- ]ogun|apc|national assembly|constituency|public service|press release)",
         phrase, re.I
     ))
 
