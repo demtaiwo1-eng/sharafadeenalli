@@ -11,6 +11,20 @@ async function get(path, withAuth = false) {
   return { status: response.status, body };
 }
 
+async function post(path, payload) {
+  const response = await fetch(base + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + token
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, body };
+}
+
 (async () => {
   const health = await get("/health");
   if (health.status !== 200) throw new Error("Health check failed: HTTP " + health.status);
@@ -24,6 +38,22 @@ async function get(path, withAuth = false) {
     console.log("PASS KPI access control: unauthenticated request rejected (HTTP 401)");
     console.log("Authenticated evidence checks skipped; configure CAMPTECH_ADMIN_API_TOKEN to enable them.");
     return;
+  }
+
+  for (const criterionKey of ["verified_public_updates", "source_attribution", "public_activity_evidence"]) {
+    const evaluation = await post("/v1/admin/presence/from-editorial", {
+      criterionKey,
+      submittedBy: "CampTech scheduled automatic evaluator"
+    });
+    if (evaluation.status === 409 && evaluation.body.error === "no_recent_public_sample") {
+      console.log("NOT VERIFIED:", criterionKey, "— no recent sample is available");
+      continue;
+    }
+    if (evaluation.status !== 201) {
+      throw new Error("Automatic evaluation failed for " + criterionKey + ": HTTP " + evaluation.status + " " + (evaluation.body.error || ""));
+    }
+    console.log(evaluation.body.evidence.verificationStatus.toUpperCase() + ":", criterionKey,
+      evaluation.body.sample.numerator + "/" + evaluation.body.sample.denominator);
   }
 
   const [score, criteria, evidence] = await Promise.all([
