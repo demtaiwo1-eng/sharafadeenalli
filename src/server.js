@@ -498,6 +498,61 @@ app.get("/v1/monitoring/live-search-status",(req,res)=>{
   res.json({...fastPublicSearchLast,intervalMs:10000,source:"Bluesky public search",note:"The rapid scanner covers public Bluesky search results only. Other platforms depend on their own API permissions, webhooks, collection schedules and quotas."});
 });
 
+app.post("/v1/admin/monitoring/research/import", dbRequired, adminRequired, async (req, res, next) => {
+  try {
+    const documents = Array.isArray(req.body?.documents) ? req.body.documents.slice(0, 10) : [];
+    const terms = Array.isArray(req.body?.terms) ? req.body.terms.slice(0, 100) : [];
+    let insertedDocuments = 0;
+    let refreshedDocuments = 0;
+    let savedTerms = 0;
+    for (const item of documents) {
+      let url;
+      try { url = new URL(String(item.url || "")); } catch { continue; }
+      if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.href.length > 2048) continue;
+      const canonicalUrl = url.origin + (url.pathname.replace(/\/$/, "") || "/");
+      const body = String(item.bodyText || "").slice(0, 9000);
+      if (body.length < 100) continue;
+      const title = String(item.title || "").slice(0, 500);
+      const snippet = String(item.snippet || "").slice(0, 1200);
+      const publishedAt = item.publishedAt && !Number.isNaN(Date.parse(item.publishedAt)) ? new Date(item.publishedAt).toISOString() : null;
+      const hash = /^[a-f0-9]{64}$/i.test(String(item.contentHash || "")) ? String(item.contentHash).toLowerCase() : require("node:crypto").createHash("sha256").update(body.toLowerCase()).digest("hex");
+      const queries = [...new Set((Array.isArray(item.searchQueries) ? item.searchQueries : []).map(x => String(x).slice(0, 120)).filter(Boolean))].slice(0, 10);
+      const saved = await pool.query(
+        "INSERT INTO research_documents (canonical_url,title,snippet,body_text,source_domain,published_at,content_hash,search_queries) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text[]) ON CONFLICT (canonical_url) DO UPDATE SET last_seen_at=NOW(), title=COALESCE(NULLIF(research_documents.title,''),EXCLUDED.title), snippet=COALESCE(NULLIF(research_documents.snippet,''),EXCLUDED.snippet), body_text=CASE WHEN length(research_documents.body_text)<100 THEN EXCLUDED.body_text ELSE research_documents.body_text END, search_queries=ARRAY(SELECT DISTINCT term FROM unnest(research_documents.search_queries || EXCLUDED.search_queries) AS t(term)) RETURNING (xmax=0) AS inserted",
+        [canonicalUrl,title,snippet,body,url.hostname.toLowerCase(),publishedAt,hash,queries]
+      );
+      if (saved.rows[0]?.inserted) insertedDocuments++; else refreshedDocuments++;
+    }
+    for (const item of terms) {
+      const display = String(item.term || "").trim().replace(/\s+/g, " ").slice(0, 120);
+      const normalized = display.toLocaleLowerCase("en-NG");
+      if (normalized.length < 3) continue;
+      const parent = String(item.parent || "").slice(0, 120);
+      const method = String(item.method || "search_result").slice(0, 60);
+      await pool.query(
+        "INSERT INTO discovered_search_terms (normalized_term,display_term,parent_term,discovery_method) VALUES ($1,$2,$3,$4) ON CONFLICT (normalized_term) DO UPDATE SET evidence_count=discovered_search_terms.evidence_count+1,last_seen_at=NOW()",
+        [normalized,display,parent,method]
+      );
+      savedTerms++;
+    }
+    res.status(202).json({ accepted:true, insertedDocuments, refreshedDocuments, savedTerms, generatedAt:new Date().toISOString(), note:"New web discoveries remain needs_review and are not automatically published as verified news." });
+  } catch (error) { next(error); }
+});
+
+app.get("/v1/monitoring/research/summary", dbRequired, async (req,res,next) => {
+  try {
+    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),180);
+    const [totals,sources,terms,recent]=await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE review_status='needs_review')::int AS needs_review, COUNT(*) FILTER (WHERE review_status='verified')::int AS verified FROM research_documents"),
+      pool.query("SELECT source_domain AS source, COUNT(*)::int AS records FROM research_documents WHERE last_seen_at>=NOW()-($1::int*INTERVAL '1 day') GROUP BY source_domain ORDER BY records DESC LIMIT 15",[days]),
+      pool.query("SELECT display_term AS term,evidence_count AS occurrences FROM discovered_search_terms ORDER BY evidence_count DESC,last_seen_at DESC LIMIT 20"),
+      pool.query("SELECT COUNT(*)::int AS records FROM research_documents WHERE first_seen_at>=NOW()-($1::int*INTERVAL '1 day')",[days])
+    ]);
+    res.set("Cache-Control","no-store");
+    res.json({generatedAt:new Date().toISOString(),periodDays:days,totals:totals.rows[0],newRecordsInPeriod:recent.rows[0].records,sources:sources.rows,discoveredTerms:terms.rows,note:"Search-index discoveries are unverified leads until reviewed; they are excluded from verified public updates by default."});
+  } catch(error){next(error);}
+});
+
 app.get("/v1/monitoring/scope", (req, res) => {
   res.set("Cache-Control", "public, max-age=300");
   res.json({ scope: MONITORING_SCOPE, generatedAt: new Date().toISOString() });
