@@ -191,7 +191,7 @@ def extract_page(driver, result):
             "url": url,
             "sourceDomain": domain,
             "publishedAt": published,
-            "searchQueries": [result["query"]],
+            "searchQueries": [q.strip() for q in result["query"].split("|") if q.strip()][:10],
             "contentHash": digest(body.lower()),
         }
     except (TimeoutException, WebDriverException) as exc:
@@ -201,9 +201,19 @@ def extract_page(driver, result):
 def discover_queries(driver):
     queries = []
     seen = set()
+    # Keep coverage balanced: every seed is searched individually before
+    # expanding any one subject, so the person, Oyo and APC are all represented.
     for seed in SEEDS:
-        for term in [seed] + EXPANSION_TERMS:
-            q = normalize_term(seed + " " + term) if term != seed else seed
+        q = normalize_term(seed)
+        if q.lower() not in seen:
+            seen.add(q.lower())
+            queries.append(q)
+    per_seed = max(1, (MAX_QUERIES - len(queries)) // max(1, len(SEEDS)))
+    for expansion_index in range(per_seed):
+        for seed in SEEDS:
+            if expansion_index >= len(EXPANSION_TERMS):
+                continue
+            q = normalize_term(seed + " " + EXPANSION_TERMS[expansion_index])
             if q.lower() not in seen:
                 seen.add(q.lower())
                 queries.append(q)
