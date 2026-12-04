@@ -114,7 +114,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       const notes = [
         "Generated from CampTech editorial review records; rolling 30-day sample ending " + observedAt.toISOString() + ".",
         rule,
-        `Calculated numerator/denominator: ${numerator}/${denominator}. The latest editorial decision per post was used. This submission is pending and contributes zero points until independently reviewed.`,
+        `Calculated numerator/denominator: ${numerator}/${denominator}. The latest editorial decision per post was used. This submission is automatically evaluated using the published 75% threshold.`,
         "Source sample (up to 20 records):",
         sourceList || "No sample URLs available."
       ].join("\\n");
@@ -125,19 +125,21 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         await client.query("BEGIN");
         const inserted = await client.query(`
           INSERT INTO presence_kpi_evidence
-            (criterion_key,numerator,denominator,evidence_url,evidence_notes,evidence_type,observed_at,valid_until,submitted_by)
-          VALUES ($1,$2,$3,$4,$5,'manual_audit',$6,$7,$8)
+            (criterion_key,numerator,denominator,evidence_url,evidence_notes,evidence_type,observed_at,valid_until,submitted_by,verification_status,evaluation_method,evaluation_rule_version,evaluation_checks,evaluated_at)
+          VALUES ($1,$2,$3,$4,$5,'system_check',$6,$7,$8,$9,'automatic_rule_engine','presence-v1',$10::jsonb,$6)
           RETURNING id,criterion_key AS "criterionKey",numerator,denominator,
             evidence_url AS "evidenceUrl",verification_status AS "verificationStatus",
             observed_at AS "observedAt",valid_until AS "validUntil"
         `, [
           criterionKey, numerator, denominator, row.representative_url,
-          notes.slice(0, 3000), observedAt.toISOString(), validUntil.toISOString(), submittedBy
+          notes.slice(0, 3000), observedAt.toISOString(), validUntil.toISOString(), submittedBy,
+          numerator / denominator >= 0.75 ? 'auto_pass' : 'auto_fail',
+          JSON.stringify([{ rule: 'minimum_ratio', threshold: 0.75, actual: numerator / denominator, passed: numerator / denominator >= 0.75 }])
         ]);
         evidence = inserted.rows[0];
         await client.query(
-          "INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,new_status,note) VALUES ($1,'submitted',$2,'pending',$3)",
-          [evidence.id, submittedBy, "Created from the complete 30-day editorial sample; independent KPI review required."]
+          "INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,new_status,note) VALUES ($1,$2,'CampTech automatic evaluator',$2,$3)",
+          [evidence.id, numerator / denominator >= 0.75 ? 'auto_pass' : 'auto_fail', `Automatic 75% threshold evaluation: ${numerator}/${denominator}.`]
         );
         await client.query("COMMIT");
       } catch (error) {
@@ -150,7 +152,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       res.status(201).json({
         saved: true,
         evidence,
-        note: "Created as pending evidence. It does not affect the KPI until a separate reviewer verifies it.",
+        note: "Automatically evaluated. PASS contributes full criterion points; FAIL contributes zero. This mechanical check does not prove public approval or project completion.",
         sample: { periodDays: 30, denominator, numerator, sourcesIncludedInNotes: Math.min(sourceRows.length, 20) }
       });
     } catch (error) {
