@@ -192,7 +192,8 @@ async function youtube(oauthAccessToken, credentials={}) {
 }
 
 function metaGraphUrl(path, params = {}) {
-  const url=new URL("https://graph.facebook.com/v22.0/"+String(path));
+  const version=String(process.env.META_GRAPH_API_VERSION||"v27.0").replace(/[^v0-9.]/g,"");
+  const url=new URL("https://graph.facebook.com/"+version+"/"+String(path));
   for(const [key,value] of Object.entries(params)) if(value!==undefined && value!==null) url.searchParams.set(key,String(value));
   return url.toString();
 }
@@ -348,6 +349,45 @@ async function facebook(oauthAccessToken, credentials={}) {
       }
     }
     diagnostics.publicPageAccessStatus=publicPageIds.length===0?"not_configured":diagnostics.publicPageErrors===0?"requests_succeeded":"requires_meta_ppca_or_page_access";
+    // Page Insights are collected only for explicitly selected Pages that the connected user manages.
+    // This avoids mixing performance metrics from unrelated managed Pages into the public subject watchlist.
+    const insightsPageIds=[...new Set(String(process.env.META_INSIGHTS_PAGE_IDS||"").split(/[\\s,;]+/).map(x=>x.trim()).filter(x=>/^\\d{5,30}$/.test(x)))].slice(0,20);
+    diagnostics.insightsPagesConfigured=insightsPageIds.length;
+    diagnostics.insightsPagesChecked=0;
+    diagnostics.insightsErrors=0;
+    diagnostics.pageInsights=[];
+    const insightsReady=permissions.includes("read_insights")&&permissions.includes("pages_read_engagement");
+    diagnostics.insightsPermissionReady=insightsReady;
+    for(const page of pages.filter(item=>insightsPageIds.includes(String(item.id)))) {
+      const tasks=Array.isArray(page.tasks)?page.tasks:[];
+      if(!insightsReady || !page.access_token || !tasks.includes("ANALYZE")) {
+        diagnostics.insightsErrors++;
+        diagnostics.lastInsightsStatus=!insightsReady?"missing_read_insights_or_pages_read_engagement":"missing_page_analyze_task_or_token";
+        continue;
+      }
+      try {
+        const [daily,unique]=await Promise.all([
+          fetchMetaEdge(metaGraphUrl(page.id+"/insights",{metric:"page_media_view,page_post_engagements,page_follows",period:"day",date_preset:"last_28d",access_token:page.access_token}),100,1),
+          fetchMetaEdge(metaGraphUrl(page.id+"/insights",{metric:"page_total_media_view_unique",period:"days_28",date_preset:"last_28d",access_token:page.access_token}),20,1)
+        ]);
+        const metricValues=new Map([...daily.data,...unique.data].map(metric=>[metric.name,metric]));
+        const sumMetric=name=>(metricValues.get(name)?.values||[]).reduce((sum,value)=>sum+(Number(value.value)||0),0);
+        const views=sumMetric("page_media_view");
+        const engagements=sumMetric("page_post_engagements");
+        const uniqueViews=sumMetric("page_total_media_view_unique");
+        const follows=(metricValues.get("page_follows")?.values||[]).slice(-1)[0]?.value??null;
+        diagnostics.pageInsights.push({
+          pageId:String(page.id),pageName:String(page.name||"Managed Page"),
+          period:"last_28d",mediaViews:views,postEngagements:engagements,
+          uniqueMediaViews:uniqueViews,latestFollows:follows,
+          engagementPerUniqueViewPct:uniqueViews>0?Number((engagements/uniqueViews*100).toFixed(2)):null
+        });
+        diagnostics.insightsPagesChecked++;
+      } catch(error) {
+        diagnostics.insightsErrors++;
+        diagnostics.lastInsightsError=metaErrorDiagnostic(error);
+      }
+    }
     diagnostics.pageLimitReached=pages.length>20;
     return {configured:true,posts,diagnostics,note:"Facebook collection reads authorized managed Pages and an optional META_WATCH_PAGE_IDS public Page watchlist. Non-managed Page reads require Meta Page Public Content Access approval; failed requests are reported and never bypassed. Only posts matching the monitored subject are saved. Commenter identities are not stored."};
   } catch(error) {
