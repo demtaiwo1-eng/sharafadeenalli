@@ -348,7 +348,7 @@ async function instagram(oauthAccessToken, credentials={}) {
           // All media on a linked professional account authorised by the user is eligible.
           // Oyo relevance is classified separately so the report can disclose unconfirmed geography.
           const author=media.username || page.name || "";
-          const subjectMatch=matchSubject(text,author);
+          const subjectMatch=matchSubject(text,author+" "+page.name);
           if(!subjectMatch.matched) continue;
           const item={id:media.id,text,url:media.permalink,author,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
