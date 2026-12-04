@@ -186,7 +186,7 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
           if (change.field !== "messages") continue;
           const value = change.value || {};
           const eventPhoneId = String(value.metadata?.phone_number_id || "");
-          if (phoneNumberId && eventPhoneId && eventPhoneId !== phoneNumberId) continue;
+          if (phoneNumberId && eventPhoneId !== phoneNumberId) continue;
           for (const message of value.messages || []) events.push({ kind: "message", entry, value, message });
           for (const status of value.statuses || []) events.push({ kind: "status", entry, value, status });
         }
