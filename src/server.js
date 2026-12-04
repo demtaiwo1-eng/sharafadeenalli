@@ -390,7 +390,9 @@ app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
     verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
     appSecretConfigured:Boolean(process.env.META_APP_SECRET),
     systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
-    supportedObjects:["page","instagram","whatsapp_business_account"],\n    whatsappSubscriptions:["messages"],\n    requiredWhatsAppPermissions:["whatsapp_business_management","whatsapp_business_messaging"],
+    supportedObjects:["page","instagram","whatsapp_business_account"],
+    whatsappSubscriptions:["messages"],
+    requiredWhatsAppPermissions:["whatsapp_business_management","whatsapp_business_messaging"],
     pageSubscriptions:["feed"],
     instagramSubscriptions:["comments","mentions"],
     requiredPagePermissions:["pages_show_list","pages_manage_metadata"],
@@ -1056,7 +1058,8 @@ app.get("/v1/whatsapp/templates",dbRequired,adminRequired,async(req,res,next)=>{
     res.set("Cache-Control","no-store");res.json({items:data.data||[]});
   } catch(error){next(error);}
 });
-\napp.use((req, res) => res.status(404).json({ error: "not_found" }));
+
+app.use((req, res) => res.status(404).json({ error: "not_found" }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   if (error.message === "Origin not allowed") return res.status(403).json({ error: "origin_not_allowed" });
