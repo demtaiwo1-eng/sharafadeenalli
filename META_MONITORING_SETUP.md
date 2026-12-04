@@ -31,7 +31,18 @@ The webhook callback does not grant data access. Meta app review, Page subscript
 
 The collector checks for `instagram_manage_comments`. If Meta has not granted it, comment collection remains blocked and the dashboard reports the missing permission. Add the permission to the correct Meta Login for Business configuration, request the required access/review, and reconnect the Instagram professional account linked to an eligible Facebook Page.
 
-## 4. Analytics available now
+## 4. Optional owned Page Insights
+
+Page Insights are collected only for managed Pages that the monitoring team explicitly selects. This prevents unrelated Page performance from being mixed into the public subject-monitoring results.
+
+1. Set `META_INSIGHTS_PAGE_IDS` to comma-separated IDs of Pages you manage and on which the connected user has the `ANALYZE` task.
+2. Confirm that `read_insights` and `pages_read_engagement` are granted in the Meta Login for Business configuration.
+3. Reconnect Facebook and run a collection cycle.
+4. Check Monitoring team tools for media views, unique media views, post engagements, follower count and engagement per unique view.
+
+The collector uses the current Graph API version configured by `META_GRAPH_API_VERSION` (default `v27.0`) and current Page Insights metrics. Meta's current documentation states that Insights are only available for Pages with at least 100 likes, most metrics update about every 24 hours, and the Page access token must have the ANALYZE task plus `read_insights` and `pages_read_engagement`. <https://developers.facebook.com/docs/graph-api/reference/page/insights/>
+
+## 5. Analytics available now
 
 - Mention velocity: collected matching posts divided by the selected reporting-window days.
 - Discussion growth: latest seven-day post count compared with the previous seven days.
@@ -40,12 +51,12 @@ The collector checks for `instagram_manage_comments`. If Meta has not granted it
 - Comment coverage: posts with at least one stored comment divided by collected posts.
 - Hashtag discussion comparison: comments per tagged post compared with the overall sample baseline.
 - Source health: latest recorded success, partial, rate-limit or failure status by provider.
+- Optional owned Page performance: Page media views, unique media views, post engagements, follower count and engagement per unique view when Meta returns those metrics.
 
 These are descriptive measurements of accessible records, not a representative survey or a measure of public approval. Automated keyword and question detection requires human review, including for Yoruba, Pidgin, sarcasm and context.
 
-## 5. Metrics that remain unavailable until separately integrated
+## 6. Metrics that remain unavailable until separately integrated
 
-- Page reach, impressions and content interaction rate require a validated Page Insights collector and supported metrics for the connected Page.
 - Median response time requires reliable identification of an authorised Page response; current comment records do not consistently identify that role.
 - Ads Insights, Lead Ads, Messenger and WhatsApp Business are separate products and permissions. Lead and messaging records can contain personal data, so they are not enabled by this public-discussion monitoring change.
 - Threads account OAuth is not the same as a public Threads keyword-search integration; no broad Threads search is claimed here.
