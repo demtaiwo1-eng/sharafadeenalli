@@ -556,8 +556,44 @@ async function gdelt() {
   return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across Sarafadeen/Sharafadeen name variants. Rolling three-month API window, capped at 250 articles per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
 }
 
+
+let blueskySearchTurn = 0;
+async function bluesky() {
+  // Public AppView search. Rotate the monitored first-name spelling variants one request per scan.
+  const query = FIRST_NAME_VARIANTS[blueskySearchTurn++ % FIRST_NAME_VARIANTS.length];
+  const url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=" +
+    encodeURIComponent(query) + "&sort=latest&limit=100";
+  const data = await fetchJson(url, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
+  const posts = [];
+  for (const view of (data.posts || [])) {
+    const record = view.record || {};
+    const text = String(record.text || "");
+    const author = String(view.author?.handle || "");
+    const match = matchSubject(text, author + " " + String(view.author?.displayName || ""));
+    // A lone first-name hit is only a research candidate, not a subject match.
+    if (!match.matched || match.matchType === "first_name_candidate") continue;
+    const uri = String(view.uri || "");
+    const rkey = uri.split("/").pop();
+    if (!uri || !author || !rkey) continue;
+    posts.push({
+      id: uri,
+      text,
+      url: "https://bsky.app/profile/" + encodeURIComponent(author) + "/post/" + encodeURIComponent(rkey),
+      author,
+      publishedAt: record.createdAt || view.indexedAt || null,
+      replies: [],
+      queryMatched: true
+    });
+  }
+  return {
+    configured: true,
+    posts,
+    note: "Public Bluesky AppView search for the monitored name spelling; one latest-search request per fast scan. Search results are limited to what Bluesky indexes and returns."
+  };
+}
+
 async function runAdapter(name, credentials={}) {
-  const adapters={ reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken,credentials), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
+  const adapters={ bluesky, reddit:()=>reddit(credentials.accessToken), youtube:()=>youtube(credentials.accessToken,credentials), facebook:()=>facebook(credentials.accessToken,credentials), instagram:()=>instagram(credentials.accessToken), mastodon:()=>mastodon(credentials.accessToken), news_rss:rss, gdelt };
   if (!adapters[name]) throw new Error("unknown_adapter");
   return adapters[name]();
 }

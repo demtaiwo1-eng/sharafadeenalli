@@ -382,6 +382,35 @@ async function syncPublicSources() {
   }
 }
 
+
+let fastPublicSearchBusy=false;
+let fastPublicSearchBackoffUntil=0;
+let fastPublicSearchBackoffMs=10000;
+let fastPublicSearchLast={status:"starting",lastCheckedAt:null,postsReturned:0,newPosts:0,error:null};
+async function runFastPublicSearch(){
+  if(!pool||fastPublicSearchBusy||Date.now()<fastPublicSearchBackoffUntil)return;
+  fastPublicSearchBusy=true;
+  const startedAt=new Date();
+  fastPublicSearchLast={...fastPublicSearchLast,status:"running",lastCheckedAt:startedAt.toISOString(),error:null};
+  try{
+    const result=await runAdapter("bluesky");
+    for(const item of (result.posts||[])){
+      if(!item.url||!validUrl(item.url)||!item.publishedAt||Number.isNaN(Date.parse(item.publishedAt)))continue;
+      await storeSocialPost({platform:"bluesky",externalId:String(item.id||item.url).slice(0,240),postUrl:item.url,authorHandle:item.author||"",postText:item.text||"",publishedAt:item.publishedAt,queryMatched:true});
+    }
+    const count=await pool.query("SELECT COUNT(*)::int AS added FROM social_posts WHERE platform='bluesky' AND ingested_at >= $1",[startedAt.toISOString()]);
+    fastPublicSearchBackoffMs=10000;
+    fastPublicSearchBackoffUntil=0;
+    fastPublicSearchLast={status:"succeeded",lastCheckedAt:new Date().toISOString(),postsReturned:(result.posts||[]).length,newPosts:Number(count.rows[0]?.added||0),error:null,note:result.note||""};
+  }catch(error){
+    const limited=Number(error.status)===429;
+    const shouldBackoff=limited||Number(error.status)===403||Number(error.status)>=500||!Number(error.status);
+    if(shouldBackoff){fastPublicSearchBackoffUntil=Date.now()+fastPublicSearchBackoffMs;fastPublicSearchBackoffMs=Math.min(fastPublicSearchBackoffMs*2,5*60*1000);}
+    fastPublicSearchLast={status:limited?"rate_limited":"failed",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:String(error.message||"public_search_failed").slice(0,160),retryAfterMs:Math.max(0,fastPublicSearchBackoffUntil-Date.now())};
+    console.warn(JSON.stringify({level:"warn",source:"fast_public_search",status:limited?429:null,message:fastPublicSearchLast.error}));
+  }finally{fastPublicSearchBusy=false;}
+}
+
 const META_WEBHOOK_CALLBACK_URL="https://camptech-oyo-api.onrender.com/v1/webhooks/meta";
 app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
   res.set("Cache-Control","no-store");
@@ -390,7 +419,9 @@ app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
     verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
     appSecretConfigured:Boolean(process.env.META_APP_SECRET),
     systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
-    supportedObjects:["page","instagram"],
+    supportedObjects:["page","instagram","whatsapp_business_account"],
+    whatsappSubscriptions:["messages"],
+    requiredWhatsAppPermissions:["whatsapp_business_management","whatsapp_business_messaging"],
     pageSubscriptions:["feed"],
     instagramSubscriptions:["comments","mentions"],
     requiredPagePermissions:["pages_show_list","pages_manage_metadata"],
@@ -406,25 +437,62 @@ app.get("/v1/webhooks/meta",(req,res)=>{
   if(mode==="subscribe" && expected && token===expected && challenge.length<=500) return res.status(200).type("text/plain").send(challenge);
   return res.sendStatus(403);
 });
-app.post("/v1/webhooks/meta",dbRequired,(req,res)=>{
+app.post("/v1/webhooks/meta",dbRequired,async(req,res,next)=>{
   const secret=String(process.env.META_APP_SECRET||"");
   const signature=String(req.get("x-hub-signature-256")||"");
-  if(!secret || !req.rawBody || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return res.sendStatus(401);
-  const crypto=require("node:crypto");
-  const expected="sha256="+crypto.createHmac("sha256",secret).update(req.rawBody).digest("hex");
-  const supplied=Buffer.from(signature,"utf8"), calculated=Buffer.from(expected,"utf8");
-  if(supplied.length!==calculated.length || !crypto.timingSafeEqual(supplied,calculated)) return res.sendStatus(401);
-  const object=String(req.body?.object||"");
-  const provider=object==="instagram"?"instagram":object==="page"?"facebook":null;
-  if(!provider) return res.status(200).json({received:true,ignored:true,reason:"unsupported_object"});
-  if(sourceSyncBusy) return res.status(200).json({received:true,collectionStarted:false,reason:"collection_already_running"});
-  sourceSyncBusy=true;
-  res.status(200).json({received:true,collectionStarted:true,provider});
-  void runConfiguredAdapter(provider).catch(error=>{
-    console.warn(JSON.stringify({level:"warn",source:"meta_webhook_collection",provider,message:error.message}));
-  }).finally(()=>{sourceSyncBusy=false;});
+  if(!secret||!req.rawBody||!/^sha256=[a-f0-9]{64}$/i.test(signature))return res.sendStatus(401);
+  const expected="sha256="+require("node:crypto").createHmac("sha256",secret).update(req.rawBody).digest("hex");
+  const supplied=Buffer.from(signature,"utf8"),calculated=Buffer.from(expected,"utf8");
+  if(supplied.length!==calculated.length||!require("node:crypto").timingSafeEqual(supplied,calculated))return res.sendStatus(401);
+  try {
+    const object=String(req.body?.object||"");
+    if(object==="whatsapp_business_account") {
+      const eventHash=require("node:crypto").createHash("sha256").update(req.rawBody).digest("hex");
+      await pool.query("INSERT INTO whatsapp_webhook_events(event_hash,object_type,field_name,payload) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(event_hash) DO NOTHING",
+        [eventHash,object,String(req.body?.entry?.[0]?.changes?.[0]?.field||"messages"),JSON.stringify(req.body)]);
+      for(const entry of (req.body?.entry||[])) for(const change of (entry.changes||[])) {
+        const value=change.value||{};
+        const phoneNumberId=String(value.metadata?.phone_number_id||"").slice(0,40);
+        for(const contact of (value.contacts||[])) {
+          const waId=String(contact.wa_id||"").replace(/[^0-9]/g,"").slice(0,32);
+          if(waId) await pool.query("INSERT INTO whatsapp_contacts(wa_id,profile_name) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET profile_name=COALESCE(EXCLUDED.profile_name,whatsapp_contacts.profile_name),updated_at=NOW()",
+            [waId,String(contact.profile?.name||"").slice(0,160)||null]);
+        }
+        for(const message of (value.messages||[])) {
+          const waId=String(message.from||"").replace(/[^0-9]/g,"").slice(0,32);
+          if(!waId||!phoneNumberId||!message.id) continue;
+          const contact=(value.contacts||[]).find(item=>String(item.wa_id||"")===waId);
+          await pool.query("INSERT INTO whatsapp_contacts(wa_id,profile_name) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET profile_name=COALESCE(EXCLUDED.profile_name,whatsapp_contacts.profile_name),updated_at=NOW()",
+            [waId,String(contact?.profile?.name||"").slice(0,160)||null]);
+          const at=message.timestamp?new Date(Number(message.timestamp)*1000).toISOString():new Date().toISOString();
+          const conversation=await pool.query("INSERT INTO whatsapp_conversations(wa_id,phone_number_id,last_message_at) VALUES($1,$2,$3) ON CONFLICT(wa_id,phone_number_id) DO UPDATE SET last_message_at=GREATEST(whatsapp_conversations.last_message_at,EXCLUDED.last_message_at),updated_at=NOW() RETURNING id",
+            [waId,phoneNumberId,at]);
+          const body=String(message.text?.body||message.button?.text||message.interactive?.button_reply?.title||message.interactive?.list_reply?.title||message.image?.caption||message.document?.caption||message.video?.caption||"").slice(0,12000);
+          await pool.query("INSERT INTO whatsapp_messages(conversation_id,meta_message_id,direction,message_type,text_body,media_id,delivery_status,message_at,raw_payload) VALUES($1,$2,'inbound',$3,$4,$5,'received',$6,$7::jsonb) ON CONFLICT(meta_message_id) DO NOTHING",
+            [conversation.rows[0].id,String(message.id).slice(0,180),String(message.type||"unknown").slice(0,32),body,String(message.image?.id||message.document?.id||message.video?.id||message.audio?.id||"").slice(0,180)||null,at,JSON.stringify(message)]);
+        }
+        for(const status of (value.statuses||[])) {
+          if(!status.id) continue;
+          await pool.query("UPDATE whatsapp_messages SET delivery_status=$2,error_code=$3 WHERE meta_message_id=$1",
+            [String(status.id),String(status.status||"unknown").slice(0,24),String(status.errors?.[0]?.code||"").slice(0,80)||null]);
+        }
+      }
+      return res.status(200).json({received:true,provider:"whatsapp",stored:true});
+    }
+    const provider=object==="instagram"?"instagram":object==="page"?"facebook":null;
+    if(!provider)return res.status(200).json({received:true,ignored:true,reason:"unsupported_object"});
+    if(sourceSyncBusy)return res.status(200).json({received:true,collectionStarted:false,reason:"collection_already_running"});
+    sourceSyncBusy=true;
+    res.status(200).json({received:true,collectionStarted:true,provider});
+    void runConfiguredAdapter(provider).catch(error=>console.warn(JSON.stringify({level:"warn",source:"meta_webhook_collection",provider,message:error.message}))).finally(()=>{sourceSyncBusy=false;});
+  } catch(error) { next(error); }
 });
 
+
+app.get("/v1/monitoring/live-search-status",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  res.json({...fastPublicSearchLast,intervalMs:10000,source:"Bluesky public search",note:"The rapid scanner covers public Bluesky search results only. Other platforms depend on their own API permissions, webhooks, collection schedules and quotas."});
+});
 
 app.get("/v1/monitoring/scope", (req, res) => {
   res.set("Cache-Control", "public, max-age=300");
@@ -693,7 +761,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
     }
     const q=String(req.query.q||"").trim().slice(0,120).replace(/[%_]/g," ");
     const values=[from.toISOString(),to.toISOString()];
-    let where="platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
+    let where="platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt','bluesky') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
     if(q) {
       values.push("%"+q+"%");
       where+=" AND post_text ILIKE $"+values.length;
@@ -827,7 +895,7 @@ const OAUTH_PROVIDERS = {
   x: { label:"X", developerUrl:"https://developer.x.com/en/portal/dashboard", client:"X_OAUTH_CLIENT_ID", secret:"X_OAUTH_CLIENT_SECRET", authorize:"https://twitter.com/i/oauth2/authorize", token:"https://api.x.com/2/oauth2/token", scopes:["tweet.read","users.read","offline.access"], auth:"basic", pkce:true },
   reddit: { label:"Reddit", developerUrl:"https://www.reddit.com/prefs/apps", client:"REDDIT_OAUTH_CLIENT_ID", secret:"REDDIT_OAUTH_CLIENT_SECRET", authorize:"https://www.reddit.com/api/v1/authorize", token:"https://www.reddit.com/api/v1/access_token", scopes:["identity","read"], auth:"basic", pkce:true, extra:{duration:"permanent"} },
   youtube: { label:"YouTube / Google", developerUrl:"https://console.cloud.google.com/apis/credentials", client:"GOOGLE_OAUTH_CLIENT_ID", secret:"GOOGLE_OAUTH_CLIENT_SECRET", authorize:"https://accounts.google.com/o/oauth2/v2/auth", token:"https://oauth2.googleapis.com/token", scopes:["https://www.googleapis.com/auth/youtube.readonly","https://www.googleapis.com/auth/youtube.force-ssl"], auth:"body", pkce:true, extra:{access_type:"offline",prompt:"consent select_account"} },
-  facebook: { label:"Facebook", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
+  facebook: { label:"Facebook", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/"+(process.env.META_GRAPH_API_VERSION||"v27.0")+"/dialog/oauth", token:"https://graph.facebook.com/"+(process.env.META_GRAPH_API_VERSION||"v27.0")+"/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
   instagram: { label:"Instagram", developerUrl:"https://developers.facebook.com/apps/", client:"META_APP_ID", secret:"META_APP_SECRET", authorize:"https://www.facebook.com/v22.0/dialog/oauth", token:"https://graph.facebook.com/v22.0/oauth/access_token", scopes:[], auth:"body", pkce:false, businessLogin:true },
   threads: { label:"Threads", developerUrl:"https://developers.facebook.com/apps/", client:"THREADS_APP_ID", secret:"THREADS_APP_SECRET", authorize:"https://threads.net/oauth/authorize", token:"https://graph.threads.net/oauth/access_token", scopes:["threads_basic","threads_read_replies"], auth:"body", pkce:false },
   tiktok: { label:"TikTok", developerUrl:"https://developers.tiktok.com/", client:"TIKTOK_CLIENT_KEY", secret:"TIKTOK_CLIENT_SECRET", authorize:"https://www.tiktok.com/v2/auth/authorize/", token:"https://open.tiktokapis.com/v2/oauth/token/", scopes:["user.info.basic","video.list"], auth:"body", pkce:true },
@@ -924,7 +992,7 @@ app.get("/v1/auth/callback", dbRequired, async (req,res) => {
     // Read the authoritative grant list from Graph API instead of persisting [].
     if(provider==="facebook" || provider==="instagram") {
       try {
-        const permissionUrl=new URL("https://graph.facebook.com/v22.0/me/permissions");
+        const permissionUrl=new URL("https://graph.facebook.com/"+(process.env.META_GRAPH_API_VERSION||"v27.0")+"/me/permissions");
         permissionUrl.searchParams.set("access_token",token.access_token);
         const permissionResponse=await fetch(permissionUrl,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(12000)});
         const permissionBody=await permissionResponse.json().catch(()=>({}));
@@ -956,6 +1024,75 @@ app.delete("/v1/auth/connections/:provider", dbRequired, adminRequired, async(re
   }catch(error){next(error);}
 });
 
+
+app.get("/v1/whatsapp/status",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  res.json({configured:Boolean(process.env.WHATSAPP_ACCESS_TOKEN||process.env.META_SYSTEM_USER_TOKEN)&&Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID)&&Boolean(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID),phoneNumberConfigured:Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID),businessAccountConfigured:Boolean(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID),accessTokenConfigured:Boolean(process.env.WHATSAPP_ACCESS_TOKEN||process.env.META_SYSTEM_USER_TOKEN),webhookConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN&&process.env.META_APP_SECRET),graphVersion:process.env.META_GRAPH_API_VERSION||"v27.0",callbackUrl:META_WEBHOOK_CALLBACK_URL,accountModel:"single CampTech WhatsApp Business account"});
+});
+app.get("/v1/whatsapp/inbox",dbRequired,adminRequired,async(req,res,next)=>{
+  try {
+    const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||50,1),100);
+    const result=await pool.query("SELECT c.id AS conversation_id,c.wa_id,c.phone_number_id,c.status,c.last_message_at,co.profile_name,co.opted_in,m.direction,m.message_type,m.text_body,m.delivery_status,m.message_at FROM whatsapp_conversations c JOIN whatsapp_contacts co ON co.wa_id=c.wa_id LEFT JOIN LATERAL (SELECT direction,message_type,text_body,delivery_status,message_at FROM whatsapp_messages WHERE conversation_id=c.id ORDER BY message_at DESC LIMIT 1) m ON TRUE ORDER BY c.last_message_at DESC NULLS LAST LIMIT $1",[limit]);
+    res.set("Cache-Control","no-store");res.json({items:result.rows,generatedAt:new Date().toISOString()});
+  } catch(error){next(error);}
+});
+app.post("/v1/whatsapp/contacts/opt-in",dbRequired,adminRequired,async(req,res,next)=>{
+  try {
+    const waId=String(req.body?.waId||"").replace(/[^0-9]/g,"");
+    const source=String(req.body?.source||"").trim().slice(0,240);
+    if(!/^\d{8,15}$/.test(waId)||source.length<3)return res.status(400).json({error:"valid_wa_id_and_opt_in_source_required"});
+    await pool.query("INSERT INTO whatsapp_contacts(wa_id,opted_in,opt_in_source,opted_in_at) VALUES($1,TRUE,$2,NOW()) ON CONFLICT(wa_id) DO UPDATE SET opted_in=TRUE,opt_in_source=EXCLUDED.opt_in_source,opted_in_at=NOW(),updated_at=NOW()",[waId,source]);
+    res.status(201).json({optedIn:true,waId});
+  } catch(error){next(error);}
+});
+app.post("/v1/whatsapp/messages",dbRequired,adminRequired,async(req,res,next)=>{
+  try {
+    const waId=String(req.body?.to||"").replace(/[^0-9]/g,"");
+    const type=String(req.body?.type||"text");
+    if(!/^\d{8,15}$/.test(waId)||!["text","template"].includes(type))return res.status(400).json({error:"valid_recipient_and_supported_message_type_required"});
+    const contact=await pool.query("SELECT opted_in FROM whatsapp_contacts WHERE wa_id=$1",[waId]);
+    if(!contact.rowCount||!contact.rows[0].opted_in)return res.status(403).json({error:"recipient_opt_in_required"});
+    const phoneId=String(process.env.WHATSAPP_PHONE_NUMBER_ID||"");
+    const token=String(process.env.WHATSAPP_ACCESS_TOKEN||process.env.META_SYSTEM_USER_TOKEN||"");
+    if(!phoneId||!token)return res.status(503).json({error:"whatsapp_cloud_api_not_configured"});
+    let message;
+    if(type==="text") {
+      const body=String(req.body?.text||"").trim().slice(0,4096);
+      if(!body)return res.status(400).json({error:"message_text_required"});
+      const window=await pool.query("SELECT MAX(message_at) AS last_inbound FROM whatsapp_messages m JOIN whatsapp_conversations c ON c.id=m.conversation_id WHERE c.wa_id=$1 AND m.direction='inbound'",[waId]);
+      if(!window.rows[0]?.last_inbound||Date.now()-new Date(window.rows[0].last_inbound).getTime()>24*60*60*1000)return res.status(409).json({error:"customer_service_window_closed_use_approved_template"});
+      message={messaging_product:"whatsapp",recipient_type:"individual",to:waId,type:"text",text:{preview_url:false,body}};
+    } else {
+      const name=String(req.body?.templateName||"").trim();
+      const language=String(req.body?.language||"en").trim();
+      if(!/^[a-z0-9_]{2,120}$/i.test(name))return res.status(400).json({error:"approved_template_name_required"});
+      message={messaging_product:"whatsapp",to:waId,type:"template",template:{name,language:{code:language},components:Array.isArray(req.body?.components)?req.body.components:[]}};
+    }
+    const version=String(process.env.META_GRAPH_API_VERSION||"v27.0");
+    const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(phoneId)+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(message),signal:AbortSignal.timeout(15000)});
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok||payload.error)return res.status(response.status||502).json({error:"whatsapp_send_failed",providerCode:payload.error?.code||null});
+    const metaId=String(payload.messages?.[0]?.id||"");
+    const conversation=await pool.query("INSERT INTO whatsapp_conversations(wa_id,phone_number_id,last_message_at) VALUES($1,$2,NOW()) ON CONFLICT(wa_id,phone_number_id) DO UPDATE SET last_message_at=NOW(),updated_at=NOW() RETURNING id",[waId,phoneId]);
+    await pool.query("INSERT INTO whatsapp_messages(conversation_id,meta_message_id,direction,message_type,text_body,delivery_status,message_at,raw_payload) VALUES($1,$2,'outbound',$3,$4,'sent',NOW(),$5::jsonb) ON CONFLICT(meta_message_id) DO NOTHING",[conversation.rows[0].id,metaId||null,type,type==="text"?message.text.body:"Template: "+message.template.name,JSON.stringify(payload)]);
+    res.status(201).json({sent:true,messageId:metaId});
+  } catch(error){next(error);}
+});
+app.get("/v1/whatsapp/templates",dbRequired,adminRequired,async(req,res,next)=>{
+  try {
+    const waba=String(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"");
+    const token=String(process.env.WHATSAPP_ACCESS_TOKEN||process.env.META_SYSTEM_USER_TOKEN||"");
+    if(!waba||!token)return res.status(503).json({error:"whatsapp_business_account_not_configured"});
+    const version=String(process.env.META_GRAPH_API_VERSION||"v27.0");
+    const url=new URL("https://graph.facebook.com/"+version+"/"+encodeURIComponent(waba)+"/message_templates");
+    url.searchParams.set("fields","id,name,status,category,language");url.searchParams.set("limit","100");
+    const response=await fetch(url,{headers:{Authorization:"Bearer "+token,Accept:"application/json"},signal:AbortSignal.timeout(15000)});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)return res.status(502).json({error:"whatsapp_template_lookup_failed",providerCode:data.error?.code||null});
+    res.set("Cache-Control","no-store");res.json({items:data.data||[]});
+  } catch(error){next(error);}
+});
+
 app.use((req, res) => res.status(404).json({ error: "not_found" }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
@@ -963,7 +1100,7 @@ app.use((error, req, res, next) => {
   console.error(JSON.stringify({ level: "error", message: error.message, path: req.path }));
   res.status(500).json({ error: "internal_server_error" });
 });
-const server = app.listen(port, () => { console.log(JSON.stringify({ level: "info", message: "CampTech API listening", port })); setTimeout(syncPublicSources, 1000); setInterval(syncPublicSources, Math.max(60000, Number(process.env.COLLECTION_INTERVAL_MS || 900000))); setTimeout(backfillUnindexedPostTerms, 3000); setInterval(backfillUnindexedPostTerms, 300000); });
+const server = app.listen(port, () => { console.log(JSON.stringify({ level: "info", message: "CampTech API listening", port })); setTimeout(syncPublicSources, 1000); setInterval(syncPublicSources, Math.max(60000, Number(process.env.COLLECTION_INTERVAL_MS || 900000))); setTimeout(runFastPublicSearch, 1500); setInterval(runFastPublicSearch, 10000); setTimeout(backfillUnindexedPostTerms, 3000); setInterval(backfillUnindexedPostTerms, 300000); });
 async function shutdown() {
   server.close(async () => { if (pool) await pool.end(); process.exit(0); });
   setTimeout(() => process.exit(1), 10000).unref();
