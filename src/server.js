@@ -661,6 +661,7 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               publicPagesChecked:d.publicPagesChecked ?? 0,
               publicPageErrors:d.publicPageErrors ?? 0,
               publicPageAccessStatus:d.publicPageAccessStatus || null,
+              publicPageSystemUserToken:Boolean(d.publicPageSystemUserToken),
               accountLimitReached:Boolean(d.accountLimitReached)
             };
           } catch {}
