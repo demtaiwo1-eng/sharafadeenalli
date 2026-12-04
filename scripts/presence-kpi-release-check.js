@@ -41,10 +41,16 @@ async function post(path, payload) {
   }
 
   for (const criterionKey of ["verified_public_updates", "source_attribution", "public_activity_evidence"]) {
-    const evaluation = await post("/v1/admin/presence/from-editorial", {
-      criterionKey,
-      submittedBy: "CampTech scheduled automatic evaluator"
-    });
+    let evaluation;
+    for (let attempt = 1; attempt <= 40; attempt++) {
+      evaluation = await post("/v1/admin/presence/from-editorial", {
+        criterionKey,
+        submittedBy: "CampTech scheduled automatic evaluator"
+      });
+      if (![404, 502, 503].includes(evaluation.status)) break;
+      console.log("Waiting for Render deployment before checking", criterionKey, "(attempt", attempt, "of 40)");
+      await new Promise(resolve => setTimeout(resolve, 15000));
+    }
     if (evaluation.status === 409 && evaluation.body.error === "no_recent_public_sample") {
       console.log("NOT VERIFIED:", criterionKey, "— no recent sample is available");
       continue;
