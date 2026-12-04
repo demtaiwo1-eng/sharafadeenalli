@@ -25,9 +25,9 @@ function normalizedEntropy(counts) {
 function normalizeStory(text) {
   return String(text || "")
     .toLocaleLowerCase("en-NG")
-    .replace(/https?:\\/\\/\\S+/g, " ")
-    .replace(/[^\\p{L}\\p{N} ]/gu, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[^\p{L}\p{N} ]/gu, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .split(" ")
     .filter(word => word.length > 2)
