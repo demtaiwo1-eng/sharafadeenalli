@@ -29,6 +29,7 @@ async function post(path, payload) {
   const health = await get("/health");
   if (health.status !== 200) throw new Error("Health check failed: HTTP " + health.status);
   console.log("PASS API health: HTTP 200");
+  console.log("Automatic rule pack: subject-scoped 30-day activity sample");
 
   if (!token) {
     const protectedCheck = await get("/v1/admin/presence/score");
