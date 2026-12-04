@@ -2,7 +2,9 @@ const crypto = require("node:crypto");
 
 function normalizePhone(value) {
   const phone = String(value || "").trim().replace(/[\s().-]/g, "");
-  return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null;
+  if (/^\+[1-9]\d{7,14}$/.test(phone)) return phone;
+  if (/^[1-9]\d{7,14}$/.test(phone)) return "+" + phone;
+  return null;
 }
 
 function extractMessageText(message) {
