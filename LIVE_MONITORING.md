@@ -2,7 +2,7 @@
 
 ## Rapid search loop
 
-The API runs a lightweight Bluesky public search adapter every 10 seconds. It rotates through the configured first-name spelling variants (including **Sarafadeen**, **Sharafadeen** and close variants), reads the latest public search results, applies the subject matcher, de-duplicates posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers.
+The API is prepared to run a lightweight Bluesky search adapter every 10 seconds when `BLUESKY_HANDLE` and a dedicated `BLUESKY_APP_PASSWORD` are configured in Render. It rotates through the configured first-name spelling variants (including **Sarafadeen**, **Sharafadeen** and close variants), reads latest search results through the authenticated AT Protocol proxy, applies the subject matcher, de-duplicates posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers. Without those credentials, the scanner remains dormant and reports `not_configured`; it does not retry anonymous search requests that may be rejected.
 
 - Status: `GET /v1/monitoring/live-search-status`
 - Stored feed: `GET /v1/monitoring/collected`
