@@ -27,7 +27,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
 
       // These checks inspect stored public-post structure. They do not establish truth,
       // project completion, service delivery or public approval.
-      const result = await pool.query(\`
+      const result = await pool.query(`
         WITH sample AS (
           SELECT p.id, p.post_url, p.published_at, p.post_text,
             (COALESCE(p.post_text,'') ~* $1) AS subject_match,
@@ -61,7 +61,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
             '[]'::jsonb
           ) AS sources
         FROM sample
-      \`, [SUBJECT_PATTERN, OYO_PATTERN]);
+      `, [SUBJECT_PATTERN, OYO_PATTERN]);
 
       const row = result.rows[0] || {};
       const allPosts = Number(row.denominator || 0);
@@ -90,7 +90,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         ? sources.filter(source => source.subjectMatch)
         : sources;
       const sourceList = relevantSources.slice(0, 20)
-        .map(source => \`\${source.postId}: \${source.url}\`)
+        .map(source => `${source.postId}: ${source.url}`)
         .join("\\n");
       const ruleDescriptions = {
         verified_public_updates: "PASS when at least 75% of all sampled posts have a public HTTP(S) source URL.",
@@ -104,7 +104,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         "Automatic structural evaluation of the rolling 30-day collected public-post sample.",
         "Denominator scope: " + scope + ".",
         ruleDescriptions[criterionKey],
-        \`Result: \${numerator}/\${denominator} (\${(ratio * 100).toFixed(1)}%). Outcome: \${passed ? "PASS" : "FAIL"}.\`,
+        `Result: ${numerator}/${denominator} (${(ratio * 100).toFixed(1)}%). Outcome: ${passed ? "PASS" : "FAIL"}.`,
         "Limit: this checks source and text structure only; it does not establish factual truth, project completion, public approval or service delivery.",
         "Source sample (up to 20 records):",
         sourceList || "No source records."
@@ -117,7 +117,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       let evidence;
       try {
         await client.query("BEGIN");
-        const inserted = await client.query(\`
+        const inserted = await client.query(`
           INSERT INTO presence_kpi_evidence
             (criterion_key,numerator,denominator,evidence_url,evidence_notes,evidence_type,
              observed_at,valid_until,submitted_by,verification_status,evaluation_method,
@@ -127,7 +127,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
           RETURNING id,criterion_key AS "criterionKey",numerator,denominator,
             evidence_url AS "evidenceUrl",verification_status AS "verificationStatus",
             observed_at AS "observedAt",valid_until AS "validUntil",evaluated_at AS "evaluatedAt"
-        \`, [
+        `, [
           criterionKey, numerator, denominator,
           evidenceUrl || "https://camptech-oyo-api.onrender.com/v1/monitoring/report",
           notes.slice(0, 3000), observedAt.toISOString(), validUntil.toISOString(), submittedBy,
@@ -141,7 +141,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         await client.query(
           "INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,new_status,note) VALUES ($1,$2,'CampTech automatic evaluator',$2,$3)",
           [evidence.id, passed ? "auto_pass" : "auto_fail",
-            \`Automatic 75% structural threshold: \${numerator}/\${denominator}.\`]
+            `Automatic 75% structural threshold: ${numerator}/${denominator}.`]
         );
         await client.query("COMMIT");
       } catch (error) {
