@@ -351,7 +351,7 @@ async function facebook(oauthAccessToken, credentials={}) {
     diagnostics.publicPageAccessStatus=publicPageIds.length===0?"not_configured":diagnostics.publicPageErrors===0?"requests_succeeded":"requires_meta_ppca_or_page_access";
     // Page Insights are collected only for explicitly selected Pages that the connected user manages.
     // This avoids mixing performance metrics from unrelated managed Pages into the public subject watchlist.
-    const insightsPageIds=[...new Set(String(process.env.META_INSIGHTS_PAGE_IDS||"").split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^\d{5,30}$/.test(x)))].slice(0,20);
+    const insightsPageIds=[...new Set(String(process.env.META_INSIGHTS_PAGE_IDS||"").split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^\d{5,30}$/.test(x)))].slice(0,5);
     diagnostics.insightsPagesConfigured=insightsPageIds.length;
     diagnostics.insightsPagesChecked=0;
     diagnostics.insightsErrors=0;
