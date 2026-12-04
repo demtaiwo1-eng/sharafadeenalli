@@ -1,3 +1,5 @@
+const { buildMediaMeasurements } = require("./media-measurement");
+
 const ISSUE_TAXONOMY = [
   { key: "governance", label: "Governance and public administration", terms: ["governance","government","administration","policy","ministry","commissioner","council","assembly","senate","legislation","law","bill","budget","procurement","accountability"] },
   { key: "infrastructure", label: "Infrastructure, roads and transport", terms: ["road","bridge","transport","traffic","rail","bus","electricity","power","grid","infrastructure","construction","drainage","streetlight"] },
@@ -115,6 +117,7 @@ function buildReport(type, aggregate, days) {
   ];
   const findings = {
     sampleSize: aggregate.sampleSize,
+    mediaMeasurements: buildMediaMeasurements(aggregate.classifiedPosts.map(post => ({ ...post, source: post.platform, issues: post.issues }))),
     periodDays: days,
     issueMap: aggregate.issueMap,
     sentimentLanguageCounts: aggregate.sentimentLanguageCounts,
