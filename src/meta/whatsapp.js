@@ -67,7 +67,7 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
       accessTokenConfigured: Boolean(accessToken),
       webhookVerifyTokenConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN),
       appSecretConfigured: Boolean(process.env.META_APP_SECRET),
-      callbackUrl: "https://camptech-oyo-api.onrender.com/v1/webhooks/whatsapp",
+      callbackUrl: "https://camptech-oyo-api.onrender.com/v1/whatsapp/webhook",
       requiredPermissions: ["whatsapp_business_management", "whatsapp_business_messaging"],
       note: "One CampTech-owned WhatsApp Business account. Messaging is limited to opted-in contacts and Meta's permitted customer-service or approved-template rules."
     });
