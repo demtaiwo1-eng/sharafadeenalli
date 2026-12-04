@@ -385,15 +385,37 @@ test("Meta adapters read authorized comments, indexable text, and rotate complet
   assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
 });
 
-test("Bluesky public search returns subject-matched posts with canonical links", async (t) => {
+test("Bluesky authenticated search returns subject-matched posts with canonical links", async (t) => {
   const originalFetch = global.fetch;
-  t.after(() => { global.fetch = originalFetch; });
-  global.fetch = async (input) => {
+  const originalHandle = process.env.BLUESKY_HANDLE;
+  const originalPassword = process.env.BLUESKY_APP_PASSWORD;
+  t.after(() => {
+    global.fetch = originalFetch;
+    if (originalHandle === undefined) delete process.env.BLUESKY_HANDLE;
+    else process.env.BLUESKY_HANDLE = originalHandle;
+    if (originalPassword === undefined) delete process.env.BLUESKY_APP_PASSWORD;
+    else process.env.BLUESKY_APP_PASSWORD = originalPassword;
+  });
+  process.env.BLUESKY_HANDLE = "camptech.test";
+  process.env.BLUESKY_APP_PASSWORD = "dedicated-app-password";
+  global.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
-    assert.equal(url.hostname, "public.api.bsky.app");
+    if (url.pathname.endsWith("/com.atproto.server.createSession")) {
+      const body = JSON.parse(options.body);
+      assert.equal(body.identifier, "camptech.test");
+      assert.equal(body.password, "dedicated-app-password");
+      return new Response(JSON.stringify({
+        accessJwt: "test-access-jwt",
+        refreshJwt: "test-refresh-jwt",
+        didDoc: { service: [{ type: "AtprotoPersonalDataServer", serviceEndpoint: "https://bsky.social" }] }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    assert.equal(url.hostname, "bsky.social");
     assert.equal(url.pathname, "/xrpc/app.bsky.feed.searchPosts");
     assert.equal(url.searchParams.get("sort"), "latest");
     assert.equal(url.searchParams.get("limit"), "100");
+    assert.equal(options.headers.Authorization, "Bearer test-access-jwt");
+    assert.equal(options.headers["atproto-proxy"], "did:web:api.bsky.app#bsky_appview");
     return new Response(JSON.stringify({ posts: [
       {
         uri: "at://did:plc:example/app.bsky.feed.post/abc123",
