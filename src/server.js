@@ -9,6 +9,7 @@ const { MONITORING_SCOPE } = require("./config/monitoring-scope");
 const { aggregatePosts, buildReport } = require("./analytics/engine");
 const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
+const { matchSubject } = require("./monitoring/subject-matcher");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -75,7 +76,6 @@ function validUrl(value) {
 }
 
 
-const exactSarafadeenTag = /(^|[^\p{L}\p{N}_])(?:#sarafadeen(?:alli)?|sarafadeen(?:\s+alli)?)(?![\p{L}\p{N}_])/iu;
 let sourceSyncBusy = false;
 const KEYWORD_STOPWORDS = new Set(("a an the and or but if then of to in on at for from by with as is are was were be been being it its this that these those i we you they he she them our your their my me us not no yes do does did have has had can could would should will may might about into over under after before than too very just also so such there here what when where why how who which while per via de la el en ni ati fun si ko mo o".split(/\s+/)));
 function extractTextTerms(value) {
@@ -115,7 +115,7 @@ async function indexPostTerms(postId, platform, text) {
   }
 }
 async function storeSocialPost({ platform, externalId, postUrl, authorHandle, postText, publishedAt, queryMatched = false }) {
-  if ((!exactSarafadeenTag.test(postText || "") && !queryMatched) || !postUrl || !publishedAt) return null;
+  if (!matchSubject(postText, authorHandle).matched || !postUrl || !publishedAt) return null;
   const matchedHashtags = [...String(postText).matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
   const result = await pool.query(
     "INSERT INTO social_posts (platform, external_id, post_url, author_handle, post_text, published_at, matched_hashtags) VALUES ($1,$2,$3,$4,$5,$6,$7::TEXT[]) ON CONFLICT DO NOTHING RETURNING id",

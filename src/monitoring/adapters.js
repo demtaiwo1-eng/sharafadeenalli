@@ -1,5 +1,8 @@
-const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
-const DEFAULT_QUERY = 'Sarafadeen OR Sharafadeen';
+const { generateSearchQueries, matchSubject, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
+const SEARCH_QUERIES = generateSearchQueries();
+const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"'])];
+const DEFAULT_QUERY = PROVIDER_TERMS.join("|");
+const REDDIT_QUERY = PROVIDER_TERMS.join(" OR ");
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
@@ -47,7 +50,7 @@ function xmlValue(block, names) {
   }
   return "";
 }
-function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
+function exactAnchor(text, context = "") { return matchSubject(text, context).matched; }
 
 const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
@@ -85,7 +88,7 @@ async function reddit(oauthAccessToken) {
   }
   if (!accessToken) throw new Error("reddit_token_not_returned");
   const headers = { Authorization:"Bearer " + accessToken, "User-Agent":agent||"CampTechOyoMonitor/1.0" };
-  const search = await fetchJson("https://oauth.reddit.com/search?q=" + encodeURIComponent(DEFAULT_QUERY) + "&sort=new&limit=50&restrict_sr=false", { headers });
+  const search = await fetchJson("https://oauth.reddit.com/search?q=" + encodeURIComponent(REDDIT_QUERY) + "&sort=new&limit=50&restrict_sr=false", { headers });
   const posts = [];
   for (const child of (search.data?.children || [])) {
     const p = child.data || {};
@@ -265,8 +268,10 @@ async function facebook(oauthAccessToken, credentials={}) {
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
-          const identityMatch=exactAnchor(page.name);
-          const oyoContext=isOyoSocialItem(text) || identityMatch;
+          const subjectMatch=matchSubject(text,page.name);
+          const identityMatch=matchSubject(page.name).matched;
+          if(!subjectMatch.matched) continue;
+          const oyoContext=subjectMatch.matched;
           if(!post.permalink_url || !post.created_time) continue;
           diagnostics.postsCollected++;
           if(oyoContext) diagnostics.postsMatchingOyo++;
@@ -274,7 +279,7 @@ async function facebook(oauthAccessToken, credentials={}) {
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
           // Every post on a Page explicitly authorised by the connected user is eligible.
           // Oyo relevance remains a separate analytics label; it is not used to drop comments.
-          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true};
+          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(post.id+"/comments",{
@@ -343,7 +348,10 @@ async function instagram(oauthAccessToken, credentials={}) {
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
           // All media on a linked professional account authorised by the user is eligible.
           // Oyo relevance is classified separately so the report can disclose unconfirmed geography.
-          const item={id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true};
+          const author=media.username || page.name || "";
+          const subjectMatch=matchSubject(text,author+" "+page.name);
+          if(!subjectMatch.matched) continue;
+          const item={id:media.id,text,url:media.permalink,author,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(media.id+"/comments",{
@@ -382,8 +390,16 @@ async function mastodon(oauthAccessToken) {
   if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
   const token=oauthAccessToken||process.env.MASTODON_ACCESS_TOKEN;
   const headers=token ? { Authorization:"Bearer "+token } : {};
-  const data=await fetchJson(instance+"/api/v1/timelines/tag/Sarafadeen?limit=40", { headers });
-  return { configured:true, posts:(data || []).filter(p=>exactAnchor(cleanHtml(p.content))).map(p=>({ id:p.id, text:cleanHtml(p.content), url:p.url, author:p.account?.acct || "", publishedAt:p.created_at, replies:[] })), note:"Public hashtag timeline on the configured Mastodon instance; coverage depends on that instance." };
+  const batches=await Promise.all(MASTODON_TAGS.map(async tag=>{
+    try{return await fetchJson(instance+"/api/v1/timelines/tag/"+encodeURIComponent(tag)+"?limit=40",{headers});}
+    catch{return [];}
+  }));
+  const unique=new Map();
+  for(const data of batches) for(const post of data||[]) {
+    const text=cleanHtml(post.content);
+    if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",publishedAt:post.created_at,replies:[]});
+  }
+  return {configured:true,posts:[...unique.values()],note:"Public hashtag timelines for generated first-name and combined-name variants on the configured Mastodon instance. Results are deduplicated; coverage depends on that instance."};
 }
 
 async function rss() {
@@ -429,7 +445,7 @@ async function gdelt() {
   // DOC 2.0 supports an absolute/relative window of up to the latest three months.
   // Search spelling variants together and retain the exact 90-day window locally.
   const params = new URLSearchParams({
-    query: '("Sarafadeen Alli" OR "Sharafadeen Alli")',
+    query: SEARCH_QUERIES.map(query => query.replace(/"/g, "")).map(query => '"' + query + '"' ).join(" OR "),
     mode: "ArtList",
     format: "json",
     maxrecords: "250",
