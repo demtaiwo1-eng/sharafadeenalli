@@ -41,11 +41,11 @@ There is no human reviewer, approval queue or manual verification action in the 
 
 ## Current automatic rule coverage
 
-Only three of the 19 criteria currently have a connected deterministic rule pack. They evaluate the rolling 30-day set of collected, non-excluded public posts:
+Only three of the 19 criteria currently have a connected deterministic rule pack. They evaluate the rolling 30-day set of collected, non-excluded public posts. The first two use all eligible collected posts as their denominator; the public-activity rule uses only records matching the subject-name patterns as its denominator, so unrelated Oyo-only posts cannot dilute the subject-specific result:
 
 1. `verified_public_updates`: PASS when at least 75% of sampled records have a public HTTP(S) source URL.
 2. `source_attribution`: PASS when at least 75% have a public URL and at least 40 characters of text.
-3. `public_activity_evidence`: PASS when at least 75% have a public URL, a supported subject-name spelling and Oyo geographic context in the text.
+3. `public_activity_evidence`: PASS when at least 75% of subject-matched records have a public URL and Oyo geographic context in the text.
 
 These are structural completeness checks only. The labels inherited from the original 19-criterion framework must not be interpreted as fact-checking or proof of delivery. The remaining 16 criteria stay NOT VERIFIED until reliable data sources and deterministic rules are implemented. They do not receive estimated points.
 
