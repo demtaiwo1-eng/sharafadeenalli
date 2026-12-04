@@ -614,6 +614,10 @@ app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
               graphProviderType:d.lastGraphError?.providerType || null,
               graphProviderSubcode:d.lastGraphError?.providerSubcode || null,
               pageLimitReached:Boolean(d.pageLimitReached),
+              publicPagesConfigured:d.publicPagesConfigured ?? 0,
+              publicPagesChecked:d.publicPagesChecked ?? 0,
+              publicPageErrors:d.publicPageErrors ?? 0,
+              publicPageAccessStatus:d.publicPageAccessStatus || null,
               accountLimitReached:Boolean(d.accountLimitReached)
             };
           } catch {}
