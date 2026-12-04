@@ -404,7 +404,8 @@ async function runFastPublicSearch(){
     fastPublicSearchLast={status:"succeeded",lastCheckedAt:new Date().toISOString(),postsReturned:(result.posts||[]).length,newPosts:Number(count.rows[0]?.added||0),error:null,note:result.note||""};
   }catch(error){
     const limited=Number(error.status)===429;
-    if(limited){fastPublicSearchBackoffUntil=Date.now()+fastPublicSearchBackoffMs;fastPublicSearchBackoffMs=Math.min(fastPublicSearchBackoffMs*2,5*60*1000);}
+    const shouldBackoff=limited||Number(error.status)===403||Number(error.status)>=500||!Number(error.status);
+    if(shouldBackoff){fastPublicSearchBackoffUntil=Date.now()+fastPublicSearchBackoffMs;fastPublicSearchBackoffMs=Math.min(fastPublicSearchBackoffMs*2,5*60*1000);}
     fastPublicSearchLast={status:limited?"rate_limited":"failed",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:String(error.message||"public_search_failed").slice(0,160),retryAfterMs:Math.max(0,fastPublicSearchBackoffUntil-Date.now())};
     console.warn(JSON.stringify({level:"warn",source:"fast_public_search",status:limited?429:null,message:fastPublicSearchLast.error}));
   }finally{fastPublicSearchBusy=false;}
