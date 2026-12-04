@@ -137,3 +137,15 @@ Endpoints:
 - `DELETE /v1/auth/connections/:provider` — admin-authenticated disconnect.
 
 The OAuth database migration is `migrations/004_oauth_connections.sql`. It creates short-lived state records and encrypted-token storage. Expired OAuth state is removed when a new authorization starts. Provider refresh tokens are used when the provider supplies them. No paid API service or aggregator is enabled.
+
+
+### Editorial review and 14-day promotion tracking
+
+- `GET /v1/admin/editorial/queue` returns collected public posts with an explainable evidence-readiness score. The score uses source traceability, date completeness, text completeness, Oyo-place context and subject-match context; it is not a persuasion or popularity score.
+- `POST /v1/admin/editorial/posts/:id/review` records a human review decision, evidence notes and optional selection for a promotion-compliance review. A post must be marked verified and selected before a tracking programme can be created.
+- `GET /v1/admin/editorial/programmes` lists the 14-day tracking programmes.
+- `POST /v1/admin/editorial/programmes` creates a 14-calendar-day manual promotion-tracking record with an approved budget and currency. The API does not create, target or launch Meta ads.
+- `POST /v1/admin/editorial/programmes/:id/metrics` records daily reach, impressions, clicks, interactions and spend. Cumulative spend is checked against the approved budget.
+- `PATCH /v1/admin/editorial/programmes/:id/status` records planned/live/paused/completed status. A programme can only be marked live after a human supplies the external ad reference and confirms the required platform authorisation and disclosure checks.
+
+The promotion tracker is an administrative ledger, not an Ads Manager replacement. A human operator must create and authorise any external ad in the relevant platform, confirm applicable political-ad authorisation and disclosure rules, and enter its external reference. No audience targeting, political profiling, automated boosting, or performance guarantees are implemented. All review and programme writes are authenticated and append-only where review history is concerned. Apply the additive migration `007_editorial_promotion_tracking.sql` before enabling the endpoints.
