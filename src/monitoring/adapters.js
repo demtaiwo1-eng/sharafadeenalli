@@ -308,7 +308,9 @@ async function facebook(oauthAccessToken, credentials={}) {
     // Optional public Page watchlist. Non-managed Page access works only after Meta grants
     // Page Public Content Access to this app; failed requests are reported, never bypassed.
     const publicPageIds=[...new Set(String(process.env.META_WATCH_PAGE_IDS||"").split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^\d{5,30}$/.test(x)))].slice(0,25);
+    const publicPageToken=process.env.META_SYSTEM_USER_TOKEN||oauthAccessToken;
     diagnostics.publicPagesConfigured=publicPageIds.length;
+    diagnostics.publicPageSystemUserToken=Boolean(process.env.META_SYSTEM_USER_TOKEN);
     diagnostics.publicPagesChecked=0;
     diagnostics.publicPageErrors=0;
     diagnostics.publicPageIds=publicPageIds;
@@ -316,9 +318,9 @@ async function facebook(oauthAccessToken, credentials={}) {
     for(const pageId of publicPageIds) {
       if(managedIds.has(pageId)) continue;
       try {
-        const pageInfo=await fetchJson(metaGraphUrl(pageId,{fields:"id,name,link",access_token:oauthAccessToken}));
+        const pageInfo=await fetchJson(metaGraphUrl(pageId,{fields:"id,name,link",access_token:publicPageToken}));
         const result=await fetchMetaEdge(metaGraphUrl(pageId+"/posts",{
-          fields:"id,message,permalink_url,created_time",limit:50,access_token:oauthAccessToken
+          fields:"id,message,permalink_url,created_time",limit:50,access_token:publicPageToken
         }),100,1);
         diagnostics.publicPagesChecked++;
         diagnostics.apiPostsReturned+=result.data.length;
@@ -330,7 +332,7 @@ async function facebook(oauthAccessToken, credentials={}) {
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(post.id+"/comments",{
-                fields:"id,message,created_time,permalink_url",limit:META_COMMENTS_PER_POST,access_token:oauthAccessToken
+                fields:"id,message,created_time,permalink_url",limit:META_COMMENTS_PER_POST,access_token:publicPageToken
               }),META_COMMENTS_PER_POST,1);
               diagnostics.commentPostsChecked++;
               diagnostics.commentPostIdsAttempted.push(String(post.id));
