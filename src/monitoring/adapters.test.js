@@ -383,5 +383,38 @@ test("Meta adapters read authorized comments, indexable text, and rotate complet
   assert.equal(instagram.posts[0].replies[0].text,"We need better schools in Ibadan");
   assert.ok(calls.some(url=>url.pathname.endsWith("/fb-post-1/comments")));
   assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
+
+test("Bluesky public search returns subject-matched posts with canonical links", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, "public.api.bsky.app");
+    assert.equal(url.pathname, "/xrpc/app.bsky.feed.searchPosts");
+    assert.equal(url.searchParams.get("sort"), "latest");
+    assert.equal(url.searchParams.get("limit"), "100");
+    return new Response(JSON.stringify({ posts: [
+      {
+        uri: "at://did:plc:example/app.bsky.feed.post/abc123",
+        indexedAt: "2026-12-04T09:00:00.000Z",
+        author: { handle: "oyo-watcher.bsky.social", displayName: "Oyo Watcher" },
+        record: { text: "Senator Sharafadeen Alli spoke about public infrastructure in Oyo", createdAt: "2026-12-04T08:59:00.000Z" }
+      },
+      {
+        uri: "at://did:plc:example/app.bsky.feed.post/xyz789",
+        indexedAt: "2026-12-04T09:01:00.000Z",
+        author: { handle: "other.bsky.social" },
+        record: { text: "A fashion post unrelated to the monitored subject", createdAt: "2026-12-04T09:00:00.000Z" }
+      }
+    ]}), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const result = await runAdapter("bluesky");
+  assert.equal(result.configured, true);
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.posts[0].id, "at://did:plc:example/app.bsky.feed.post/abc123");
+  assert.equal(result.posts[0].url, "https://bsky.app/profile/oyo-watcher.bsky.social/post/abc123");
+  assert.match(result.posts[0].text, /Sharafadeen Alli/);
+});
+
 });
 });
