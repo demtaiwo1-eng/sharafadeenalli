@@ -616,6 +616,7 @@ async function bluesky() {
       text,
       url: "https://bsky.app/profile/" + encodeURIComponent(author) + "/post/" + encodeURIComponent(rkey),
       author,
+      authorId: view.author?.did || null,
       publishedAt: record.createdAt || view.indexedAt || null,
       replies: [],
       queryMatched: true
