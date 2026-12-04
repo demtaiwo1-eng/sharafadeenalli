@@ -1,4 +1,4 @@
-function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [], days = 30, periodLabel = null }) {
+function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [], days = 30, periodLabel = null, now = new Date() }) {
   const totalPosts = posts.length;
   const totalComments = posts.reduce((sum, post) => sum + Math.max(0, Number(post.commentCount) || 0), 0);
   const postsWithComments = posts.filter(post => Number(post.commentCount) > 0).length;
@@ -6,6 +6,20 @@ function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [],
   const commentDensity = totalPosts ? totalComments / totalPosts : 0;
   const questionShare = totalComments ? questionComments / totalComments : 0;
   const coverage = totalPosts ? postsWithComments / totalPosts : 0;
+  const nowMs = new Date(now).getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const recent7Posts = posts.filter(post => {
+    const published = Date.parse(post.publishedAt || "");
+    return Number.isFinite(published) && published >= nowMs - 7 * dayMs && published <= nowMs;
+  }).length;
+  const previous7Posts = posts.filter(post => {
+    const published = Date.parse(post.publishedAt || "");
+    return Number.isFinite(published) && published >= nowMs - 14 * dayMs && published < nowMs - 7 * dayMs;
+  }).length;
+  const discussionGrowthPct = previous7Posts > 0 ? Number((((recent7Posts - previous7Posts) / previous7Posts) * 100).toFixed(1)) : null;
+  const earliestPost = posts.map(post => Date.parse(post.publishedAt || "")).filter(Number.isFinite).sort((a,b)=>a-b)[0];
+  const observedDays = days == null ? Math.max(1, Math.ceil((nowMs - (earliestPost || nowMs)) / dayMs)) : Math.max(1, Number(days) || 1);
+  const mentionVelocityPerDay = Number((totalPosts / observedDays).toFixed(2));
 
   const hashtagMetrics = hashtags.map(tag => {
     const taggedPosts = Math.max(0, Number(tag.postCount) || 0);
@@ -32,6 +46,9 @@ function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [],
     if (questionComments > 0) {
       recommendations.push({ priority:"high", title:"Public questions need evidence-led answers", action:"Review the source-linked questions and prepare a factual FAQ with dates, responsible agencies and primary-source links. Track whether each question receives a verified answer." });
     }
+    if (discussionGrowthPct != null && discussionGrowthPct >= 30) {
+      recommendations.push({ priority:"medium", title:"Discussion volume is rising", action:"Collected posts in the latest seven days are up " + discussionGrowthPct + "% against the previous seven days. Inspect source-linked topics and verify claims before publishing a response." });
+    }
     const leadingTheme = commentThemes[0];
     if (leadingTheme && leadingTheme.posts >= 3) {
       recommendations.push({ priority:"medium", title:"Recurring discussion theme: " + leadingTheme.label, action:"Prepare a neutral, source-cited explainer on this issue and clearly separate confirmed information, proposals and unresolved claims." });
@@ -54,12 +71,20 @@ function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [],
     scope:{ geography:"Oyo State, Nigeria", periodDays:days, periodLabel:periodLabel || (days == null ? "All-time" : "Last " + days + " days") },
     sample:{ posts:totalPosts, comments:totalComments, postsWithComments, questionComments },
     formulas:{
+      mentionVelocityPerDay:"collected posts ÷ selected reporting-window days",
+      discussionGrowthPct:"(posts in latest 7 days − posts in previous 7 days) ÷ posts in previous 7 days × 100",
       commentsPerPost:"total collected comments ÷ collected posts",
       questionSharePct:"comments containing a question marker ÷ collected comments × 100",
       commentCoveragePct:"posts with at least one stored comment ÷ collected posts × 100",
       hashtagDiscussionVsBaselinePct:"(comments per post for posts carrying the hashtag ÷ overall comments per post) × 100; 100 is the sample baseline"
     },
     metrics:{
+      mentionVelocityPerDay,
+      recent7Posts,
+      previous7Posts,
+      discussionGrowthPct,
+      responseTimeMedianHours:null,
+      contentInteractionRatePct:null,
       commentsPerPost:Number(commentDensity.toFixed(2)),
       questionSharePct:Number((questionShare*100).toFixed(1)),
       commentCoveragePct:Number((coverage*100).toFixed(1))
@@ -82,6 +107,8 @@ function buildPerformanceReport({ posts = [], hashtags = [], commentThemes = [],
     limitations:[
       "This is a description of records accessible to the connected APIs, not a representative survey of Oyo residents.",
       "Comments per post is not an engagement rate. The current stored data does not consistently include impressions, reach, likes, shares or follower counts.",
+      "Response time is not calculated because the current source records do not reliably distinguish an authorised Page response from another commenter.",
+      "Content interaction rate is unavailable until approved Page Insights reach/impression metrics are collected and validated.",
       "Hashtag discussion association is not evidence that a hashtag caused more discussion or that readers support a person or position.",
       "Comment theme labels are keyword-based and require human review for Yoruba, Pidgin, sarcasm, context and disputed claims.",
       "Only comments returned and stored by the connected providers are counted; private content and unavailable comments are not inferred."
