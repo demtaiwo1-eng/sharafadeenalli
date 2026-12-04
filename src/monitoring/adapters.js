@@ -1,5 +1,7 @@
 const { generateSearchQueries, matchSubject } = require("./subject-matcher");
-const DEFAULT_QUERY = generateSearchQueries().join("|");
+const SEARCH_QUERIES = generateSearchQueries();
+const DEFAULT_QUERY = SEARCH_QUERIES.join("|");
+const REDDIT_QUERY = SEARCH_QUERIES.map(query => query.includes(" ") ? query : '"' + query + '"' ).join(" OR ");
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
@@ -85,7 +87,7 @@ async function reddit(oauthAccessToken) {
   }
   if (!accessToken) throw new Error("reddit_token_not_returned");
   const headers = { Authorization:"Bearer " + accessToken, "User-Agent":agent||"CampTechOyoMonitor/1.0" };
-  const search = await fetchJson("https://oauth.reddit.com/search?q=" + encodeURIComponent(DEFAULT_QUERY) + "&sort=new&limit=50&restrict_sr=false", { headers });
+  const search = await fetchJson("https://oauth.reddit.com/search?q=" + encodeURIComponent(REDDIT_QUERY) + "&sort=new&limit=50&restrict_sr=false", { headers });
   const posts = [];
   for (const child of (search.data?.children || [])) {
     const p = child.data || {};
