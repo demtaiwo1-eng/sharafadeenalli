@@ -8,6 +8,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
+print("CampTech dashboard Selenium check v1")
+
 URL = os.environ.get(
     "CAMPTECH_DASHBOARD_URL",
     "https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/"
