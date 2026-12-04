@@ -787,6 +787,48 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
   } catch(error){next(error);}
 });
 
+app.get("/v1/monitoring/web-research", dbRequired, async (req,res,next) => {
+  try {
+    const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||200,1),500);
+    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||90,1),365);
+    const result=await pool.query(
+      "SELECT search_query AS \"searchQuery\", title, snippet, source_url AS \"sourceUrl\", source_name AS \"sourceName\", published_at AS \"publishedAt\", retrieved_at AS \"retrievedAt\", topic, metadata FROM public_web_research WHERE retrieved_at >= NOW()-($1::int*INTERVAL '1 day') ORDER BY COALESCE(published_at,retrieved_at) DESC LIMIT $2",
+      [days,limit]
+    );
+    res.set("Cache-Control","no-store");
+    res.json({items:result.rows.map(row=>({...row,text:[row.title,row.snippet].filter(Boolean).join(" — "),platform:"web_search",publishedAt:row.publishedAt||row.retrievedAt})),days,count:result.rowCount,generatedAt:new Date().toISOString(),note:"Search-engine discovery records only. Snippets and metadata are leads, not verified facts or full-article reproductions."});
+  } catch(error){next(error);}
+});
+
+app.post("/v1/admin/monitoring/web-research", dbRequired, adminRequired, async (req,res,next) => {
+  try {
+    const items=Array.isArray(req.body?.items)?req.body.items:[];
+    if(!items.length||items.length>100)return res.status(400).json({error:"items_array_required_max_100"});
+    let accepted=0,duplicates=0;
+    for(const item of items){
+      const query=String(item.searchQuery||"").trim();
+      const title=String(item.title||"").trim();
+      const snippet=String(item.snippet||"").trim();
+      const sourceUrl=String(item.sourceUrl||"").trim();
+      const sourceName=String(item.sourceName||"Unknown").trim();
+      const topic=String(item.topic||"General").trim();
+      const publishedAt=item.publishedAt?new Date(item.publishedAt):null;
+      if(!query||query.length>240||title.length<3||title.length>500||snippet.length>2400||
+        !validUrl(sourceUrl)||sourceUrl.length>2048||sourceName.length>200||topic.length>100||
+        (publishedAt&&Number.isNaN(publishedAt.getTime()))){
+        return res.status(400).json({error:"invalid_web_research_item",sourceUrl:sourceUrl.slice(0,180)});
+      }
+      const metadata={...(item.metadata&&typeof item.metadata==="object"?item.metadata:{}),queries:Array.isArray(item.queries)?item.queries.slice(0,20):[query]};
+      const saved=await pool.query(
+        "INSERT INTO public_web_research (search_query,title,snippet,source_url,source_name,published_at,topic,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (source_url) DO UPDATE SET search_query=EXCLUDED.search_query,title=EXCLUDED.title,snippet=CASE WHEN length(EXCLUDED.snippet)>length(public_web_research.snippet) THEN EXCLUDED.snippet ELSE public_web_research.snippet END,source_name=EXCLUDED.source_name,published_at=COALESCE(EXCLUDED.published_at,public_web_research.published_at),topic=EXCLUDED.topic,metadata=public_web_research.metadata||EXCLUDED.metadata,retrieved_at=NOW(),updated_at=NOW() RETURNING (xmax=0) AS inserted",
+        [query,title,snippet,sourceUrl,sourceName,publishedAt?publishedAt.toISOString():null,topic,JSON.stringify(metadata)]
+      );
+      if(saved.rows[0]?.inserted)accepted++;else duplicates++;
+    }
+    res.status(201).json({accepted,duplicates,received:items.length});
+  } catch(error){next(error);}
+});
+
 app.get("/v1/monitoring/keywords", dbRequired, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 40, 1), 100);
