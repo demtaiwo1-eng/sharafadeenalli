@@ -21,7 +21,9 @@ function createPresenceRouter({ express, pool }) {
         SELECT DISTINCT ON (e.criterion_key)
           e.id, e.criterion_key AS "criterionKey", e.numerator, e.denominator,
           e.evidence_url AS "evidenceUrl", e.evidence_notes AS "evidenceNotes",
-          e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",\n          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",\n          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt",
+          e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",
+          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",
+          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt",
           e.valid_until AS "validUntil", e.verified_by AS "verifiedBy",
           e.verified_at AS "verifiedAt"
         FROM presence_kpi_evidence e
@@ -76,7 +78,9 @@ function createPresenceRouter({ express, pool }) {
           e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",
           e.valid_until AS "validUntil", e.verification_status AS "verificationStatus",
           e.submitted_by AS "submittedBy", e.verified_by AS "verifiedBy",
-          e.verified_at AS "verifiedAt", e.created_at AS "createdAt",\n          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",\n          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt"
+          e.verified_at AS "verifiedAt", e.created_at AS "createdAt",
+          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",
+          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt"
         FROM presence_kpi_evidence e JOIN presence_kpi_criteria c USING (criterion_key)
         ORDER BY CASE e.verification_status WHEN 'pending' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END,
           e.created_at DESC LIMIT 200
