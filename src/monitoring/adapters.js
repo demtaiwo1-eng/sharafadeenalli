@@ -558,19 +558,55 @@ async function gdelt() {
 
 
 let blueskySearchTurn = 0;
+let blueskySession = null;
+async function getBlueskySession() {
+  const handle=String(process.env.BLUESKY_HANDLE||"").trim();
+  const password=String(process.env.BLUESKY_APP_PASSWORD||"").trim();
+  if(!handle||!password)return null;
+  const now=Date.now();
+  if(blueskySession?.accessJwt&&blueskySession.expiresAt>now+5*60*1000)return blueskySession;
+  const pds=blueskySession?.pds||"https://bsky.social";
+  const refresh=blueskySession?.refreshJwt;
+  const endpoint=refresh&&blueskySession?.expiresAt<=now+5*60*1000
+    ?pds+"/xrpc/com.atproto.server.refreshSession"
+    :"https://bsky.social/xrpc/com.atproto.server.createSession";
+  const response=await fetch(endpoint,{
+    method:refresh&&endpoint.includes("refreshSession")?"POST":"POST",
+    headers:{"Content-Type":"application/json",Accept:"application/json",...(refresh&&endpoint.includes("refreshSession")?{Authorization:"Bearer "+refresh}:{})},
+    body:JSON.stringify(refresh&&endpoint.includes("refreshSession")?{}:{identifier:handle,password}),
+    signal:AbortSignal.timeout(10000)
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.accessJwt) {
+    const error=new Error("bluesky_auth_failed_"+(data.error||response.status));
+    error.status=response.status;
+    throw error;
+  }
+  const pdsEndpoint=(data.didDoc?.service||[]).find(service=>service.type==="AtprotoPersonalDataServer")?.serviceEndpoint||pds;
+  blueskySession={accessJwt:data.accessJwt,refreshJwt:data.refreshJwt||refresh,pds:pdsEndpoint,expiresAt:now+90*60*1000};
+  return blueskySession;
+}
 async function bluesky() {
-  // Public AppView search. Rotate the monitored first-name spelling variants one request per scan.
+  const session=await getBlueskySession();
+  if(!session)return {configured:false,posts:[],note:"Bluesky rapid search is dormant until BLUESKY_HANDLE and a dedicated BLUESKY_APP_PASSWORD are configured in the API service. Do not use the account's main password."};
+  // Rotate all supported name variants one authenticated search request per scan.
   const query = FIRST_NAME_VARIANTS[blueskySearchTurn++ % FIRST_NAME_VARIANTS.length];
-  const url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=" +
+  const url = session.pds + "/xrpc/app.bsky.feed.searchPosts?q=" +
     encodeURIComponent(query) + "&sort=latest&limit=100";
-  const data = await fetchJson(url, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
+  const data = await fetchJson(url, {
+    headers: {
+      Accept: "application/json",
+      Authorization: "Bearer " + session.accessJwt,
+      "atproto-proxy": "did:web:api.bsky.app#bsky_appview"
+    },
+    timeoutMs: 8000
+  });
   const posts = [];
   for (const view of (data.posts || [])) {
     const record = view.record || {};
     const text = String(record.text || "");
     const author = String(view.author?.handle || "");
     const match = matchSubject(text, author + " " + String(view.author?.displayName || ""));
-    // A lone first-name hit is only a research candidate, not a subject match.
     if (!match.matched || match.matchType === "first_name_candidate") continue;
     const uri = String(view.uri || "");
     const rkey = uri.split("/").pop();
@@ -588,7 +624,7 @@ async function bluesky() {
   return {
     configured: true,
     posts,
-    note: "Public Bluesky AppView search for the monitored name spelling; one latest-search request per fast scan. Search results are limited to what Bluesky indexes and returns."
+    note: "Authenticated public Bluesky search for monitored spelling variants; one latest-search request per fast scan. Results are limited to indexed posts returned by Bluesky."
   };
 }
 
