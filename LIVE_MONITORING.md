@@ -2,7 +2,7 @@
 
 ## Rapid search loop
 
-The API runs a lightweight Bluesky public search adapter every 10 seconds. It alternates the name spellings **Sarafadeen** and **Sharafadeen**, reads the latest public search results, applies the subject matcher, de-duplicates posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers.
+The API runs a lightweight Bluesky public search adapter every 10 seconds. It rotates through the configured first-name spelling variants (including **Sarafadeen**, **Sharafadeen** and close variants), reads the latest public search results, applies the subject matcher, de-duplicates posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers.
 
 - Status: `GET /v1/monitoring/live-search-status`
 - Stored feed: `GET /v1/monitoring/collected`
