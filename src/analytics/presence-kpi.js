@@ -97,17 +97,19 @@ function createPresenceRouter({ express, pool }) {
     let parsedUrl;
     try { parsedUrl = new URL(url); } catch {}
     if (!body.criterionKey || !Number.isSafeInteger(numerator) || numerator < 0 ||
-        !Number.isSafeInteger(denominator) || denominator < 1 ||
+        !Number.isSafeInteger(denominator) || denominator < 1 || numerator > denominator ||
         !parsedUrl || !["https:","http:"].includes(parsedUrl.protocol) ||
         notes.length < 20 || notes.length > 3000 ||
         !allowedTypes.has(body.evidenceType || "manual_audit") ||
-        Number.isNaN(observedAt.getTime()) || Number.isNaN(validUntil.getTime()) ||
+        Number.isNaN(observedAt.getTime()) || observedAt > new Date() || Number.isNaN(validUntil.getTime()) ||
         validUntil <= observedAt || validUntil <= new Date()) {
       return res.status(400).json({ error: "invalid_evidence_payload", note: "Supply a valid criterion, integer numerator/denominator, public HTTP(S) evidence URL, 20+ character audit note, observed date and future validity date." });
     }
     try {
-      const criterion = await pool.query("SELECT criterion_key FROM presence_kpi_criteria WHERE criterion_key=$1", [body.criterionKey]);
+      const criterion = await pool.query("SELECT criterion_key, freshness_days AS \"freshnessDays\" FROM presence_kpi_criteria WHERE criterion_key=$1", [body.criterionKey]);
       if (!criterion.rowCount) return res.status(400).json({ error: "unknown_criterion" });
+      const maximumValidity = new Date(observedAt.getTime() + Number(criterion.rows[0].freshnessDays) * 86400000);
+      if (validUntil > maximumValidity) return res.status(400).json({ error: "evidence_validity_exceeds_criterion_freshness", note: "Evidence validity cannot exceed the criterion freshness window." });
       const client = await pool.connect();
       let evidence;
       try {
@@ -139,9 +141,10 @@ function createPresenceRouter({ express, pool }) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const current = await client.query("SELECT id,verification_status AS status FROM presence_kpi_evidence WHERE id=$1 FOR UPDATE", [req.params.id]);
+      const current = await client.query("SELECT id,verification_status AS status,submitted_by AS "submittedBy" FROM presence_kpi_evidence WHERE id=$1 FOR UPDATE", [req.params.id]);
       if (!current.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "evidence_not_found" }); }
       if (current.rows[0].status !== "pending") { await client.query("ROLLBACK"); return res.status(409).json({ error: "evidence_already_reviewed" }); }
+      if (actor.toLowerCase() === String(current.rows[0].submittedBy || "").trim().toLowerCase()) { await client.query("ROLLBACK"); return res.status(409).json({ error: "independent_reviewer_required", note: "The reviewer label must differ from the submitter label." }); }
       const updated = await client.query(`
         UPDATE presence_kpi_evidence SET verification_status=$2,verified_by=$3,
           verified_at=CASE WHEN $2='verified' THEN NOW() ELSE NULL END
