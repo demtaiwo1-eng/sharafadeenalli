@@ -33,7 +33,7 @@ test("editorial bridge creates pending evidence using API-calculated counts", as
       if (sql.includes("INSERT INTO presence_kpi_evidence")) {
         return { rows: [{
           id: "evidence-1", criterionKey: params[0], numerator: params[1],
-          denominator: params[2], evidenceUrl: params[3], verificationStatus: "pending"
+          denominator: params[2], evidenceUrl: params[3], verificationStatus: params[8]
         }] };
       }
       return { rows: [] };
