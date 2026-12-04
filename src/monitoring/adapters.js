@@ -1,4 +1,4 @@
-const { generateSearchQueries, matchSubject } = require("./subject-matcher");
+const { generateSearchQueries, matchSubject, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
 const SEARCH_QUERIES = generateSearchQueries();
 const DEFAULT_QUERY = SEARCH_QUERIES.join("|");
 const REDDIT_QUERY = SEARCH_QUERIES.map(query => query.includes(" ") ? query : '"' + query + '"' ).join(" OR ");
@@ -389,8 +389,16 @@ async function mastodon(oauthAccessToken) {
   if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
   const token=oauthAccessToken||process.env.MASTODON_ACCESS_TOKEN;
   const headers=token ? { Authorization:"Bearer "+token } : {};
-  const data=await fetchJson(instance+"/api/v1/timelines/tag/Sarafadeen?limit=40", { headers });
-  return { configured:true, posts:(data || []).filter(p=>exactAnchor(cleanHtml(p.content))).map(p=>({ id:p.id, text:cleanHtml(p.content), url:p.url, author:p.account?.acct || "", publishedAt:p.created_at, replies:[] })), note:"Public hashtag timeline on the configured Mastodon instance; coverage depends on that instance." };
+  const batches=await Promise.all(MASTODON_TAGS.map(async tag=>{
+    try{return await fetchJson(instance+"/api/v1/timelines/tag/"+encodeURIComponent(tag)+"?limit=40",{headers});}
+    catch{return [];}
+  }));
+  const unique=new Map();
+  for(const data of batches) for(const post of data||[]) {
+    const text=cleanHtml(post.content);
+    if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",publishedAt:post.created_at,replies:[]});
+  }
+  return {configured:true,posts:[...unique.values()],note:"Public hashtag timelines for generated first-name and combined-name variants on the configured Mastodon instance. Results are deduplicated; coverage depends on that instance."};
 }
 
 async function rss() {
@@ -436,7 +444,7 @@ async function gdelt() {
   // DOC 2.0 supports an absolute/relative window of up to the latest three months.
   // Search spelling variants together and retain the exact 90-day window locally.
   const params = new URLSearchParams({
-    query: '("Sarafadeen Alli" OR "Sharafadeen Alli")',
+    query: SEARCH_QUERIES.map(query => query.replace(/"/g, "")).map(query => '"' + query + '"' ).join(" OR "),
     mode: "ArtList",
     format: "json",
     maxrecords: "250",
