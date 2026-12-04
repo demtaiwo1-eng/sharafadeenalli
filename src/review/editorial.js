@@ -1,5 +1,5 @@
-const OYO_PLACES = /\b(oyo state|ibadan|ogbomoso|ogbomoso|oyo town|saki|iwo|epe|ibarapa|oke[- ]ogun|oyo north|oyo south|oyo central|oluyole|ibadan north|ibadan south|ibadan north[- ]east|ibadan north[- ]west|ibadan south[- ]east|ibadan south[- ]west|afijio|aki(n|n)yele|egbeda|lagelu|ona[- ]ara|irepo|irewole|itesiwaju|kajola|ogbomosho)\b/i;
-const SUBJECT = /\b(sarafadeen|sharafadeen|alli|ali)\b/i;
+const OYO_PLACES = /\b(oyo state|ibadan|ogbomosho|ogbomoso|oyo town|ibarapa|oke[- ]ogun|oyo north|oyo south|oyo central)\b/i;
+const SUBJECT = /\b(sarafadeen|sharafadeen)(?:\s+(alli|ali))?\b/i;
 
 function evidenceReadiness(post, decision = null) {
   const text = String(post.post_text || "");
