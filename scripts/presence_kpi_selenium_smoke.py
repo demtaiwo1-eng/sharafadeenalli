@@ -44,8 +44,9 @@ try:
     wait.until(EC.presence_of_element_located((By.ID, "presence-kpi-title")))
 
     panel = driver.find_element(By.CSS_SELECTOR, ".presence-kpi-panel")
-    panel_text = panel.text
+    panel_text = driver.execute_script("return document.querySelector('.presence-kpi-panel').textContent")
     assert "Automatic pass/fail checks" in panel_text, "Automatic evaluator controls are missing"
+    assert driver.find_element(By.ID, "presence-kpi-workspace").get_attribute("hidden") is not None, "KPI workspace should start locked"
     assert "Run automatic check" in panel_text, "Automatic check button is missing"
     assert "review queue" not in panel_text.lower(), "KPI still exposes a reviewer queue"
     assert "Submit evidence for human review" not in panel_text, "Manual reviewer submission remains visible"
