@@ -228,6 +228,28 @@ def discover_queries(driver):
             except (TimeoutException, WebDriverException) as exc:
                 print(f"[SEARCH SKIP] {query}: {type(exc).__name__}")
         time.sleep(DELAY)
+    # Turn a bounded selection of genuinely discovered related phrases into
+    # second-pass searches; cap expansion to prevent runaway crawling.
+    followups = sorted(discovered - {q for q in queries}, key=lambda value: (len(value), value))[:12]
+    for query in followups:
+        print(f"[RELATED SEARCH] {query}")
+        for searcher in (bing_search, duckduckgo_search):
+            try:
+                results, related = searcher(driver, query)
+                for result in results:
+                    key = result["url"]
+                    if key not in all_results:
+                        all_results[key] = result
+                    else:
+                        existing = all_results[key].get("query", "")
+                        all_results[key]["query"] = existing + " | " + query
+                for phrase in related:
+                    phrase = normalize_term(phrase)
+                    if phrase and len(discovered) < MAX_QUERIES + 30:
+                        discovered.add(phrase)
+            except (TimeoutException, WebDriverException) as exc:
+                print(f"[RELATED SEARCH SKIP] {query}: {type(exc).__name__}")
+        time.sleep(DELAY)
     return list(all_results.values()), discovered
 
 def post_batch(payload):
@@ -268,10 +290,11 @@ def main():
         (OUT / "research-documents.json").write_text(json.dumps(collected, ensure_ascii=False, indent=2), encoding="utf-8")
         (OUT / "discovered-terms.json").write_text(json.dumps(sorted(discovered), ensure_ascii=False, indent=2), encoding="utf-8")
         imported = 0
+        terms = [{"term": term, "parent": "web-search-discovery", "method": "related-search-or-seed"} for term in sorted(discovered)]
+        post_batch({"documents": [], "terms": terms})
         for offset in range(0, len(collected), 5):
             batch = collected[offset:offset+5]
-            terms = [{"term": term, "parent": "web-search-discovery", "method": "related-search-or-seed"} for term in sorted(discovered)]
-            result = post_batch({"documents": batch, "terms": terms if offset == 0 else []})
+            result = post_batch({"documents": batch, "terms": []})
             imported += int(result.get("insertedDocuments", 0))
         print(json.dumps({"discoveredTerms": len(discovered), "pagesCollected": len(collected), "newRecordsImported": imported, "completedAt": now}, indent=2))
     finally:
