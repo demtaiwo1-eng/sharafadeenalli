@@ -19,6 +19,9 @@ test("weak or missing source data receives a low score and no persuasion label",
   assert.equal(weak.score, 0);
   assert.match(weak.label, /evidence/);
   assert.doesNotMatch(JSON.stringify(weak), /persuasion|support likelihood|conversion/);
+  const outsideOyo = evidenceReadiness({ post_url: "https://example.org", published_at: "2026-12-04", post_text: "A long report from Epe and Iwo about an unrelated subject with no Sarafadeen reference and enough characters to pass the length check." });
+  assert.equal(outsideOyo.checks.geographicContext.passed, false);
+  assert.equal(outsideOyo.checks.subjectContext.passed, false);
 });
 
 test("14-day date inputs must be real ISO calendar dates", () => {
