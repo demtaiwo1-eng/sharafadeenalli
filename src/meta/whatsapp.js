@@ -204,22 +204,22 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
         if (!inserted.rowCount) { await client.query("COMMIT"); continue; }
         if (event.kind === "message") {
           const phone = normalizePhone(event.message.from);
-          if (!phone) continue;
+          if (!phone) { await client.query("ROLLBACK"); continue; }
           const text = extractMessageText(event.message);
           const displayName = String(event.value.contacts?.[0]?.profile?.name || "").slice(0,160) || null;
-          await pool.query(
+          await client.query(
             "INSERT INTO whatsapp_contacts (phone_number,display_name,last_inbound_at) VALUES ($1,$2,NOW()) ON CONFLICT (phone_number) DO UPDATE SET display_name=COALESCE(EXCLUDED.display_name,whatsapp_contacts.display_name), last_inbound_at=NOW(),updated_at=NOW()",
             [phone, displayName]
           );
-          await pool.query(
+          await client.query(
             "INSERT INTO whatsapp_messages (wamid,phone_number,direction,message_type,body,status,payload,created_at) VALUES ($1,$2,'inbound',$3,$4,'received',$5::jsonb,COALESCE(to_timestamp(NULLIF($6,'')::double precision),NOW())) ON CONFLICT (wamid) DO NOTHING",
             [String(event.message.id), phone, String(event.message.type || "unknown"), text, JSON.stringify(event.message), String(event.message.timestamp || "")]
           );
           if (/^(stop|stopall|unsubscribe|cancel|end|quit)$/i.test(text.trim())) {
-            await pool.query("UPDATE whatsapp_contacts SET opted_out_at=NOW(),updated_at=NOW() WHERE phone_number=$1", [phone]);
+            await client.query("UPDATE whatsapp_contacts SET opted_out_at=NOW(),updated_at=NOW() WHERE phone_number=$1", [phone]);
           }
         } else {
-          await pool.query(
+          await client.query(
             "UPDATE whatsapp_messages SET status=$2,status_at=COALESCE(to_timestamp(NULLIF($3,'')::double precision),NOW()),error_code=$4 WHERE wamid=$1",
             [String(event.status.id || ""), String(event.status.status || "unknown"), String(event.status.timestamp || ""), String(event.status.errors?.[0]?.code || "")]
           );
