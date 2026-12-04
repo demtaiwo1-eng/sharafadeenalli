@@ -1,6 +1,8 @@
-const test = require("node:test");
+const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const { runAdapter } = require("./adapters");
+
+describe("monitoring adapter tests (shared fetch mock)", { concurrency: false }, () => {
 
 test("RSS collector keeps official Oyo updates and Oyo-relevant newsroom items only", async (t) => {
   const originalFetch = global.fetch;
@@ -379,4 +381,5 @@ test("Meta adapters read authorized comments, indexable text, and rotate complet
   assert.equal(instagram.posts[0].replies[0].text,"We need better schools in Ibadan");
   assert.ok(calls.some(url=>url.pathname.endsWith("/fb-post-1/comments")));
   assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
+});
 });
