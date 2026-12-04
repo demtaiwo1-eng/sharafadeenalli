@@ -36,7 +36,7 @@ jobs:
         run: python -m pip install -r requirements-research.txt
       - name: Run public search discovery with Selenium and Chromium
         env:
-          CAMPTECH_API_BASE_URL: ${{ secrets.CAMPTECH_API_BASE_URL }}
+          CAMPTECH_API_BASE_URL: "https://camptech-oyo-api.onrender.com"
           CAMPTECH_ADMIN_API_TOKEN: ${{ secrets.CAMPTECH_ADMIN_API_TOKEN }}
           HEADLESS: "true"
           MAX_QUERIES: "55"
