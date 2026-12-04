@@ -389,6 +389,7 @@ app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
     callbackUrl:META_WEBHOOK_CALLBACK_URL,
     verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
     appSecretConfigured:Boolean(process.env.META_APP_SECRET),
+    systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
     supportedObjects:["page","instagram"],
     pageSubscriptions:["feed"],
     instagramSubscriptions:["comments","mentions"],
