@@ -1,0 +1,71 @@
+import os
+import sys
+import time
+import urllib.request
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+
+URL = os.environ.get(
+    "CAMPTECH_DASHBOARD_URL",
+    "https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/"
+)
+
+# GitHub Pages may finish publishing slightly after the backend push.
+for attempt in range(1, 41):
+    try:
+        with urllib.request.urlopen(URL, timeout=20) as response:
+            html = response.read().decode("utf-8", "replace")
+            if response.status == 200 and "presence-kpi-title" in html:
+                break
+    except Exception as exc:
+        print("Waiting for dashboard publication:", str(exc))
+    print("Waiting for GitHub Pages (attempt", attempt, "of 40)")
+    time.sleep(15)
+else:
+    raise RuntimeError("Dashboard did not publish the expected KPI section within 10 minutes")
+
+options = Options()
+options.add_argument("--headless=new")
+options.add_argument("--no-sandbox")
+options.add_argument("--disable-dev-shm-usage")
+options.add_argument("--window-size=1440,1000")
+options.set_capability("goog:loggingPrefs", {"browser": "ALL"})
+
+driver = webdriver.Chrome(options=options)
+try:
+    driver.set_page_load_timeout(60)
+    driver.get(URL)
+    wait = WebDriverWait(driver, 30)
+    wait.until(EC.presence_of_element_located((By.ID, "presence-kpi-title")))
+
+    panel = driver.find_element(By.CSS_SELECTOR, ".presence-kpi-panel")
+    panel_text = panel.text
+    assert "Automatic pass/fail checks" in panel_text, "Automatic evaluator controls are missing"
+    assert "Run automatic check" in panel_text, "Automatic check button is missing"
+    assert "review queue" not in panel_text.lower(), "KPI still exposes a reviewer queue"
+    assert "Submit evidence for human review" not in panel_text, "Manual reviewer submission remains visible"
+    assert not driver.find_elements(By.ID, "presence-kpi-evidence-form"), "Manual evidence form remains visible"
+    assert not driver.find_elements(By.CSS_SELECTOR, "[data-presence-review]"), "Reviewer controls remain visible"
+
+    resources = driver.execute_script("return performance.getEntriesByType('resource').map(x => x.name)")
+    assert any(name.endswith("/presence-kpi.js") for name in resources), "KPI dashboard JavaScript did not load"
+
+    errors = [
+        item["message"] for item in driver.get_log("browser")
+        if item.get("level") == "SEVERE" and "presence-kpi.js" in item.get("message", "")
+    ]
+    assert not errors, "KPI JavaScript browser errors: " + " | ".join(errors)
+
+    print("PASS: deployed CampTech dashboard loaded in Chromium")
+    print("PASS: automatic pass/fail UI is visible")
+    print("PASS: no KPI human reviewer or manual evidence controls")
+    print("PASS: presence-kpi.js loaded without browser errors")
+    print("Dashboard:", driver.current_url)
+except Exception as exc:
+    print("FAIL:", str(exc), file=sys.stderr)
+    raise
+finally:
+    driver.quit()
