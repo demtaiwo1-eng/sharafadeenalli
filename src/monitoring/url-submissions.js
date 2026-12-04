@@ -141,11 +141,20 @@ function createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSo
         "INSERT INTO monitoring_url_submissions(submitted_url,canonical_url,platform,status) VALUES($1,$2,$3,'processing') ON CONFLICT(platform,canonical_url) DO NOTHING RETURNING id",
         [String(req.body.url).trim().slice(0, 2000), normalized.canonicalUrl, platform]
       );
+      let submissionId;
       if (!created.rowCount) {
         const existing = await pool.query("SELECT id,status FROM monitoring_url_submissions WHERE platform=$1 AND canonical_url=$2", [platform, normalized.canonicalUrl]);
-        return res.status(200).json({ id: existing.rows[0]?.id || null, status: "duplicate", existingStatus: existing.rows[0]?.status || null, note: "This public URL has already been submitted." });
+        const prior = existing.rows[0];
+        if (!prior) return res.status(409).json({ error: "submission_conflict_retry" });
+        if (["permission_denied", "collection_failed", "unsupported_url"].includes(prior.status)) {
+          await pool.query("UPDATE monitoring_url_submissions SET status='processing',error_code=NULL,status_note='Retrying after a previous access or collection limitation.',processed_at=NULL,updated_at=NOW() WHERE id=$1", [prior.id]);
+          submissionId = prior.id;
+        } else {
+          return res.status(200).json({ id: prior.id, status: "duplicate", existingStatus: prior.status, note: prior.status === "processing" ? "This URL is already being processed." : "This public URL has already been submitted." });
+        }
+      } else {
+        submissionId = created.rows[0].id;
       }
-      const submissionId = created.rows[0].id;
       try {
         if (platform === "unsupported") {
           await pool.query("UPDATE monitoring_url_submissions SET status='unsupported_url',error_code='platform_not_supported',status_note='This platform is not currently supported by the URL resolver.',processed_at=NOW(),updated_at=NOW() WHERE id=$1", [submissionId]);
