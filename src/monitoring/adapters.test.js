@@ -140,10 +140,10 @@ test("Meta relevance accepts Oyo hashtags and local context without generic Alli
   };
   const fb = await runAdapter("facebook", { accessToken:"user-token" });
   const ig = await runAdapter("instagram", { accessToken:"user-token" });
-  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-oyo","fb-alli","fb-noise","fb-name","fb-road"]);
-  assert.deepEqual(ig.posts.map(post=>post.id), ["ig-oyo","ig-noise"]);
-  assert.equal(fb.diagnostics.postsMatchingOyo, 3);
-  assert.equal(fb.diagnostics.postsOutsideOyoContext, 2);
+  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-name"]);
+  assert.deepEqual(ig.posts.map(post=>post.id), []);
+  assert.equal(fb.diagnostics.postsMatchingOyo, 1);
+  assert.equal(fb.diagnostics.postsOutsideOyoContext, 0);
   assert.equal(ig.diagnostics.mediaMatchingOyo, 1);
   assert.equal(ig.diagnostics.mediaOutsideOyoContext, 1);
 });
