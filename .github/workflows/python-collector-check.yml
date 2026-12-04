@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "scripts/public_web_discovery.py"
+      - "scripts/presence_kpi_selenium_smoke.py"
+      - "test_public_web_discovery.py"
       - "requirements-research.txt"
       - ".github/workflows/python-collector-check.yml"
   pull_request:
@@ -24,7 +26,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile collector
-        run: python -m py_compile scripts/public_web_discovery.py
+        run: python -m py_compile scripts/public_web_discovery.py scripts/presence_kpi_selenium_smoke.py test_public_web_discovery.py
       - name: Install collector dependencies
         run: python -m pip install -r requirements-research.txt
       - name: Test query filtering and robots policy
