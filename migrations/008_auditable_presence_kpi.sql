@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS public.presence_kpi_evidence (
   criterion_key TEXT NOT NULL REFERENCES public.presence_kpi_criteria(criterion_key) ON DELETE RESTRICT,
   numerator BIGINT NOT NULL CHECK (numerator >= 0),
   denominator BIGINT NOT NULL CHECK (denominator > 0),
+  CHECK (numerator <= denominator),
   evidence_url TEXT NOT NULL,
   evidence_notes TEXT NOT NULL CHECK (length(btrim(evidence_notes)) >= 20),
   evidence_type TEXT NOT NULL DEFAULT 'manual_audit' CHECK (evidence_type IN ('manual_audit','system_check','platform_export','official_record')),
@@ -78,3 +79,15 @@ BEGIN
     RAISE EXCEPTION 'Presence KPI criteria must total 100 points; found %', total_points;
   END IF;
 END $$;
+
+-- Append-only audit history: prevent routine UPDATE/DELETE through the application database role.
+CREATE OR REPLACE FUNCTION public.prevent_presence_kpi_audit_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'presence_kpi_audit is append-only';
+END;
+$$;
+DROP TRIGGER IF EXISTS presence_kpi_audit_no_mutation ON public.presence_kpi_audit;
+CREATE TRIGGER presence_kpi_audit_no_mutation
+BEFORE UPDATE OR DELETE ON public.presence_kpi_audit
+FOR EACH ROW EXECUTE FUNCTION public.prevent_presence_kpi_audit_mutation();
