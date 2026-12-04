@@ -1,6 +1,6 @@
 const base = String(process.env.CAMPTECH_API_BASE_URL || "https://camptech-oyo-api.onrender.com").replace(/\/$/, "");
 const token = String(process.env.CAMPTECH_ADMIN_API_TOKEN || process.env.ADMIN_API_TOKEN || "");
-const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS || 15000);
+const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS || 30000);
 
 async function get(path, withAuth = false) {
   const response = await fetch(base + path, {
@@ -43,11 +43,15 @@ async function post(path, payload) {
   for (const criterionKey of ["verified_public_updates", "source_attribution", "public_activity_evidence"]) {
     let evaluation;
     for (let attempt = 1; attempt <= 40; attempt++) {
-      evaluation = await post("/v1/admin/presence/from-editorial", {
-        criterionKey,
-        submittedBy: "CampTech scheduled automatic evaluator"
-      });
-      if (![404, 502, 503].includes(evaluation.status)) break;
+      try {
+        evaluation = await post("/v1/admin/presence/from-editorial", {
+          criterionKey,
+          submittedBy: "CampTech scheduled automatic evaluator"
+        });
+        if (![404, 502, 503].includes(evaluation.status)) break;
+      } catch (error) {
+        console.log("API temporarily unavailable during deployment:", error.message);
+      }
       console.log("Waiting for Render deployment before checking", criterionKey, "(attempt", attempt, "of 40)");
       await new Promise(resolve => setTimeout(resolve, 15000));
     }
