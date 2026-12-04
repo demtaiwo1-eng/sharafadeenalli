@@ -58,7 +58,7 @@ test("editorial bridge creates pending evidence using API-calculated counts", as
   }, res, error => { throw error; });
 
   assert.equal(res.statusCode, 201);
-  assert.equal(res.body.evidence.verificationStatus, "pending");
+  assert.equal(res.body.evidence.verificationStatus, "auto_pass");
   assert.equal(res.body.evidence.numerator, 3);
   assert.equal(res.body.evidence.denominator, 5);
   assert.equal(res.body.sample.numerator, 3);
@@ -66,7 +66,7 @@ test("editorial bridge creates pending evidence using API-calculated counts", as
   const insert = calls.find(call => call.sql.includes("INSERT INTO presence_kpi_evidence"));
   assert.equal(insert.params[1], 3);
   assert.equal(insert.params[2], 5);
-  assert.ok(calls.some(call => call.sql === "COMMIT"));
+  assert.ok(calls.some(call => call.sql === "COMMIT"));\n  assert.ok(calls.some(call => call.sql.includes("INSERT INTO presence_kpi_audit") && call.params[1] === "auto_pass"));
 });
 
 test("editorial bridge refuses an empty reporting period", async () => {
