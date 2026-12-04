@@ -1,0 +1,89 @@
+"use strict";
+
+const FIRST_NAME_VARIANTS = [
+  "sarafadeen", "sharafadeen", "sarafadin", "sharafadin",
+  "sarafadeem", "sharafadeem", "sarafadin", "sharafadin"
+];
+const SURNAME_VARIANTS = ["alli", "ali"];
+const TITLE_TERMS = new Set(["senator", "sen", "distinguished", "hon", "honourable"]);
+const OYO_TERMS = new Set([
+  "oyo", "ibadan", "ogbomosho", "ogbomoso", "iseyin", "saki",
+  "ibarapa", "ogun", "akinyele", "egbeda", "oluyole", "lagelu",
+  "afijio", "atiba", "atisbo", "irepo", "orelope"
+]);
+
+function normalize(value) {
+  return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("en-NG").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function tokens(value) {
+  return normalize(value).split(/\s+/u).filter(Boolean);
+}
+function editDistance(a, b, cutoff = 2) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > cutoff) return cutoff + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const value = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      current[j] = value;
+      rowMin = Math.min(rowMin, value);
+    }
+    if (rowMin > cutoff) return cutoff + 1;
+    previous = current;
+  }
+  return previous[b.length];
+}
+function firstNameMatch(token) {
+  if (FIRST_NAME_VARIANTS.includes(token)) return { matched: true, distance: 0, variant: token };
+  for (const variant of FIRST_NAME_VARIANTS) {
+    const cutoff = variant.length >= 9 ? 2 : 1;
+    const distance = editDistance(token, variant, cutoff);
+    if (distance <= cutoff) return { matched: true, distance, variant };
+  }
+  return { matched: false, distance: 99, variant: null };
+}
+function generateSearchQueries() {
+  const combined = FIRST_NAME_VARIANTS.flatMap(first => SURNAME_VARIANTS.map(last => '"' + first + " " + last + '"'));
+  const firstNames = [...new Set(FIRST_NAME_VARIANTS)];
+  return [...new Set([...combined, ...firstNames, '"senator alli"', '"senator ali"'])];
+}
+function matchSubject(text, context = "") {
+  const content = String(text || "");
+  const allTokens = tokens(content + " " + context);
+  const firstHits = [];
+  const surnameHits = [];
+  for (let i = 0; i < allTokens.length; i++) {
+    const hit = firstNameMatch(allTokens[i]);
+    if (hit.matched) firstHits.push({ index: i, ...hit });
+    if (SURNAME_VARIANTS.includes(allTokens[i])) surnameHits.push({ index: i, token: allTokens[i] });
+  }
+  const oyoContext = allTokens.some(token => OYO_TERMS.has(token));
+  const titleContext = allTokens.some(token => TITLE_TERMS.has(token));
+  let best = null;
+  for (const first of firstHits) {
+    const surname = surnameHits.find(hit => Math.abs(hit.index - first.index) <= 4);
+    if (surname) {
+      const score = first.distance === 0 ? 1 : 0.94;
+      const result = { matched: true, confidence: score, matchType: "full_name_or_close_spelling", firstNameVariant: first.variant, firstNameDistance: first.distance, surname: surname.token };
+      if (!best || result.confidence > best.confidence) best = result;
+    }
+  }
+  if (best) return best;
+  if (firstHits.length && (oyoContext || titleContext)) {
+    const first = firstHits[0];
+    return { matched: true, confidence: first.distance === 0 ? 0.82 : 0.74, matchType: "first_name_plus_context", firstNameVariant: first.variant, firstNameDistance: first.distance, context: oyoContext ? "Oyo" : "public_office_title" };
+  }
+  if (firstHits.length) {
+    const first = firstHits[0];
+    return { matched: true, confidence: first.distance === 0 ? 0.62 : 0.54, matchType: "first_name_candidate", firstNameVariant: first.variant, firstNameDistance: first.distance, context: "needs_review" };
+  }
+  if (surnameHits.length && oyoContext && titleContext) {
+    return { matched: true, confidence: 0.58, matchType: "surname_plus_Oyo_and_title", surname: surnameHits[0].token, context: "needs_review" };
+  }
+  return { matched: false, confidence: 0, matchType: "no_name_match" };
+}
+
+module.exports = { FIRST_NAME_VARIANTS, SURNAME_VARIANTS, generateSearchQueries, matchSubject, editDistance, normalize };
