@@ -11,14 +11,7 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process
     if (!result.rows[0].updates_table || !result.rows[0].projects_table) {
       throw new Error("Initial schema is not provisioned. Apply migrations/001_initial.sql using the database owner before starting the API.");
     }
-    // Apply this additive, idempotent migration only. Existing production records are never dropped or rewritten.
-    const migrationPath = path.join(__dirname, "..", "migrations", "008_auditable_presence_kpi.sql");
-    const migrationSql = fs.readFileSync(migrationPath, "utf8");
-    await pool.query("BEGIN");
-    try {
-      await pool.query(migrationSql);
-      await pool.query("COMMIT");
-    } catch (error) {
+    // Apply additive, idempotent KPI migrations only. Existing production records are preserved.\n    for (const version of ["008_auditable_presence_kpi.sql", "009_automatic_presence_kpi.sql"]) {\n      const migrationPath = path.join(__dirname, "..", "migrations", version);\n      const migrationSql = fs.readFileSync(migrationPath, "utf8");\n      await pool.query("BEGIN");\n      try {\n        await pool.query(migrationSql);\n        await pool.query("COMMIT");\n      } catch (error) {\n        await pool.query("ROLLBACK").catch(() => {});\n        throw error;\n      }\n    }\n    console.log("Automatic public presence KPI schema is ready (migrations 008 and 009).");\n  } catch (error) {
       await pool.query("ROLLBACK").catch(() => {});
       throw error;
     }
