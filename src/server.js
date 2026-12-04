@@ -323,7 +323,7 @@ async function runConfiguredAdapter(name) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
         platform:name, externalId:String(item.id || item.url).slice(0,240), postUrl:item.url,
-        authorHandle:item.author || "", postText:item.text || "", publishedAt:item.publishedAt, queryMatched: item.queryMatched === true
+        authorHandle:item.author || "", authorId:item.authorId || null, postText:item.text || "", publishedAt:item.publishedAt, queryMatched: item.queryMatched === true
       });
       if(rootId) seen++;
       if(rootId) for(const reply of item.replies || []) {
