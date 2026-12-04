@@ -55,7 +55,7 @@ function createPresenceRouter({ express, pool }) {
       evidenceCoverage: Number((measuredCriteria / Math.max(1, criteria.length) * 100).toFixed(1)),
       measuredCriteria, totalCriteria: criteria.length,
       status: measuredCriteria === 0 ? "not_measured" : measuredCriteria === criteria.length ? "fully_measured" : "provisional",
-      formula: "For each criterion: points × min(verified numerator ÷ denominator, 1). Overall score is the sum of earned criterion points. Unmeasured, pending, rejected or expired evidence earns zero.",
+      formula: "For each criterion: current auto_pass = full criterion points; auto_fail, unverified, legacy pending or expired = zero. Only rule-based automatic PASS results contribute.",
       components, generatedAt: new Date().toISOString()
     };
   }
@@ -76,7 +76,7 @@ function createPresenceRouter({ express, pool }) {
           e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",
           e.valid_until AS "validUntil", e.verification_status AS "verificationStatus",
           e.submitted_by AS "submittedBy", e.verified_by AS "verifiedBy",
-          e.verified_at AS "verifiedAt", e.created_at AS "createdAt"
+          e.verified_at AS "verifiedAt", e.created_at AS "createdAt",\n          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",\n          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt"
         FROM presence_kpi_evidence e JOIN presence_kpi_criteria c USING (criterion_key)
         ORDER BY CASE e.verification_status WHEN 'pending' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END,
           e.created_at DESC LIMIT 200
