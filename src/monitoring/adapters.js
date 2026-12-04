@@ -110,7 +110,7 @@ async function reddit(oauthAccessToken) {
         walk(tree?.[1]?.data?.children);
       } catch {}
     }
-    posts.push({ id:p.id, text, url:permalink, author:p.author, publishedAt:p.created_utc ? new Date(p.created_utc*1000).toISOString() : null, replies });
+    posts.push({ id:p.id, text, url:permalink, author:p.author, authorId:p.author_fullname || null, publishedAt:p.created_utc ? new Date(p.created_utc*1000).toISOString() : null, replies });
   }
   return { configured:true, posts, note:"Reddit OAuth search; comment trees are limited to provider-returned comments and a four-level traversal." };
 }
@@ -186,7 +186,7 @@ async function youtube(oauthAccessToken, credentials={}) {
         if(error.status===429) break;
       }
     }
-    posts.push({id,text,url:"https://www.youtube.com/watch?v="+id,author:s.channelTitle||"",publishedAt:s.publishedAt||null,replies});
+    posts.push({id,text,url:"https://www.youtube.com/watch?v="+id,author:s.channelTitle||"",authorId:s.channelId||null,publishedAt:s.publishedAt||null,replies});
   }
   return {configured:true,posts,diagnostics,note:"YouTube Data API search and commentThreads. Up to 30 comments are read for at most 10 matching videos per collection run. Commenter identities are not stored; API quota, disabled comments and provider access apply."};
 }
@@ -280,7 +280,7 @@ async function facebook(oauthAccessToken, credentials={}) {
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
           // Every post on a Page explicitly authorised by the connected user is eligible.
           // Oyo relevance remains a separate analytics label; it is not used to drop comments.
-          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
+          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",authorId:post.from?.id || null,publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(post.id+"/comments",{
@@ -433,7 +433,7 @@ async function instagram(oauthAccessToken, credentials={}) {
           const author=media.username || page.name || "";
           const subjectMatch=matchSubject(text,author+" "+page.name);
           if(!subjectMatch.matched) continue;
-          const item={id:media.id,text,url:media.permalink,author,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
+          const item={id:media.id,text,url:media.permalink,author,authorId:page.instagram_business_account.id,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(media.id+"/comments",{
@@ -479,7 +479,7 @@ async function mastodon(oauthAccessToken) {
   const unique=new Map();
   for(const data of batches) for(const post of data||[]) {
     const text=cleanHtml(post.content);
-    if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",publishedAt:post.created_at,replies:[]});
+    if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",authorId:post.account?.id||null,publishedAt:post.created_at,replies:[]});
   }
   return {configured:true,posts:[...unique.values()],note:"Public hashtag timelines for generated first-name and combined-name variants on the configured Mastodon instance. Results are deduplicated; coverage depends on that instance."};
 }
@@ -616,6 +616,7 @@ async function bluesky() {
       text,
       url: "https://bsky.app/profile/" + encodeURIComponent(author) + "/post/" + encodeURIComponent(rkey),
       author,
+      authorId: view.author?.did || null,
       publishedAt: record.createdAt || view.indexedAt || null,
       replies: [],
       queryMatched: true

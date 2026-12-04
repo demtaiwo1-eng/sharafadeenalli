@@ -14,6 +14,7 @@ const { createEditorialRouter } = require("./review/editorial");
 const { createPresenceRouter } = require("./analytics/presence-kpi");
 const { createPresenceEvidenceBridgeRouter } = require("./analytics/presence-evidence-bridge");
 const { buildGeographyCoverage } = require("./monitoring/geography");
+const { createMonitoringUrlRouter } = require("./monitoring/url-submissions");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -121,12 +122,14 @@ async function indexPostTerms(postId, platform, text) {
     }
   }
 }
-async function storeSocialPost({ platform, externalId, postUrl, authorHandle, postText, publishedAt, queryMatched = false }) {
-  if (!matchSubject(postText, authorHandle).matched || !postUrl || !publishedAt) return null;
-  const matchedHashtags = [...String(postText).matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
+async function storeSocialPost({ platform, externalId, postUrl, authorHandle, authorId = null, postText, publishedAt, queryMatched = false, collectionMethod = "scheduled_api", matchResult = null }) {
+  const match = matchResult || matchSubject(postText, authorHandle);
+  if (!match.matched || !postUrl || !publishedAt) return null;
+  const matchedPhrase = [match.firstNameVariant, match.surname].filter(Boolean).join(" ") || match.firstNameVariant || null;
+  const matchedHashtags = [...String(postText).matchAll(/(^|[^\\p{L}\\p{N}_])(#[\\p{L}\\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
   const result = await pool.query(
-    "INSERT INTO social_posts (platform, external_id, post_url, author_handle, post_text, published_at, matched_hashtags) VALUES ($1,$2,$3,$4,$5,$6,$7::TEXT[]) ON CONFLICT DO NOTHING RETURNING id",
-    [platform, externalId, postUrl, String(authorHandle || "").slice(0,160), postText, publishedAt, matchedHashtags]
+    "INSERT INTO social_posts (platform, external_id, post_url, author_handle, post_text, published_at, matched_hashtags, source_author_id, matched_phrase, match_reason, match_confidence, collection_method, collected_at) VALUES ($1,$2,$3,$4,$5,$6,$7::TEXT[],$8,$9,$10,$11,$12,NOW()) ON CONFLICT DO NOTHING RETURNING id",
+    [platform, externalId, postUrl, String(authorHandle || "").slice(0,160), postText, publishedAt, matchedHashtags, authorId || null, matchedPhrase, String(match.matchType || "matched").slice(0,80), Number(match.confidence || 0), String(collectionMethod || "scheduled_api").slice(0,40)]
   );
   if (result.rowCount === 1) {
     await indexPostTerms(result.rows[0].id, platform, postText);
@@ -320,7 +323,7 @@ async function runConfiguredAdapter(name) {
       if(!item.url || !validUrl(item.url) || !item.publishedAt || Number.isNaN(Date.parse(item.publishedAt))) continue;
       const rootId=await storeSocialPost({
         platform:name, externalId:String(item.id || item.url).slice(0,240), postUrl:item.url,
-        authorHandle:item.author || "", postText:item.text || "", publishedAt:item.publishedAt, queryMatched: item.queryMatched === true
+        authorHandle:item.author || "", authorId:item.authorId || null, postText:item.text || "", publishedAt:item.publishedAt, queryMatched: item.queryMatched === true
       });
       if(rootId) seen++;
       if(rootId) for(const reply of item.replies || []) {
@@ -846,7 +849,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
     }
     values.push(limit);
     const result=await pool.query(
-      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\" FROM social_posts WHERE "+where+" ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $"+values.length,
+      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", source_author_id AS \"sourceAuthorId\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\", collected_at AS \"collectedAt\", matched_phrase AS \"matchedPhrase\", match_reason AS \"matchReason\", match_confidence AS \"matchConfidence\", collection_method AS \"collectionMethod\" FROM social_posts WHERE "+where+" ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $"+values.length,
       values
     );
     res.set("Cache-Control","no-store");
@@ -1232,6 +1235,8 @@ app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
     });
   } catch(error){next(error);}
 });
+
+app.use("/v1/admin/monitoring/url-submissions", dbRequired, adminRequired, createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSocialPost }));
 
 app.use((req, res) => res.status(404).json({ error: "not_found" }));
 app.use((error, req, res, next) => {
