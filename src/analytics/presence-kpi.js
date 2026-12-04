@@ -24,6 +24,7 @@ function createPresenceRouter({ express, pool }) {
           e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",
           e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",
           e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt",
+          e.verification_status AS "verificationStatus",
           e.valid_until AS "validUntil", e.verified_by AS "verifiedBy",
           e.verified_at AS "verifiedAt"
         FROM presence_kpi_evidence e
