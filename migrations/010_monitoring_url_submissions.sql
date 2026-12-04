@@ -8,8 +8,6 @@ ALTER TABLE public.social_posts
   ADD COLUMN IF NOT EXISTS collection_method VARCHAR(40) NOT NULL DEFAULT 'scheduled_api',
   ADD COLUMN IF NOT EXISTS collected_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-CREATE INDEX IF NOT EXISTS social_posts_platform_external_idx
-  ON public.social_posts(platform, external_id);
 CREATE INDEX IF NOT EXISTS social_posts_match_confidence_idx
   ON public.social_posts(match_confidence DESC, published_at DESC);
 
