@@ -1192,10 +1192,21 @@ app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
     const entropy=shares.length>1?(-shares.reduce((n,share)=>n+(share?share*Math.log(share):0),0)/Math.log(shares.length)):0;
     const s=summary.rows[0]||{};
     const pct=(n,d)=>d?Math.round((Number(n)/Number(d))*1000)/10:0;
+    const overview={
+      allRecords:Number(s.all_records||0),periodRecords:Number(s.period_records||0),last7Days:Number(s.last_7_days||0),activePlatforms:platforms.rows.length,
+      datedRecordsPct:pct(s.dated_records,s.period_records),sourceLinkPct:pct(s.linked_records,s.period_records),explicitOyoEvidencePct:pct(s.explicit_oyo_records,s.period_records),
+      sourceConcentrationHHI:Math.round(hhi*1000)/1000,sourceDiversity:Math.round(entropy*1000)/1000
+    };
+    const recommendations=[];
+    if(overview.activePlatforms<4) recommendations.push({priority:"high",title:"Improve source coverage",basis:"Fewer than four platforms have matching records in the selected period.",action:"Resolve provider permissions and credentials, then compare platform coverage before drawing broad conclusions."});
+    if(overview.explicitOyoEvidencePct<60) recommendations.push({priority:"high",title:"Improve Oyo geographic evidence",basis:"Fewer than 60% of period records explicitly name Oyo locations or districts.",action:"Add verified LGA, ward and locality references to public source records and check geographic context during review."});
+    if(overview.datedRecordsPct<95) recommendations.push({priority:"medium",title:"Repair publication dates",basis:"Some period records lack reliable publication timestamps.",action:"Preserve source publication dates and distinguish them from collection timestamps before trend interpretation."});
+    if(topics.rows.length) recommendations.push({priority:"medium",title:"Publish issue-status evidence",basis:"The most frequently detected issue in this sample is "+topics.rows[0].topic+".",action:"For public accountability, publish dated, source-linked updates with location, responsible institution, current status, next milestone and a corrections channel."});
+    recommendations.push({priority:"high",title:"Separate media activity from public opinion",basis:"Social and search records are not a representative sample of residents.",action:"Use independently sampled, transparent surveys for public-opinion estimates; do not infer approval or voter preference from online activity."});
     res.set("Cache-Control","no-store");
     res.json({
       generatedAt:new Date().toISOString(),periodDays:days,
-      overview:{allRecords:Number(s.all_records||0),periodRecords:Number(s.period_records||0),last7Days:Number(s.last_7_days||0),activePlatforms:platforms.rows.length,datedRecordsPct:pct(s.dated_records,s.period_records),sourceLinkPct:pct(s.linked_records,s.period_records),explicitOyoEvidencePct:pct(s.explicit_oyo_records,s.period_records),sourceConcentrationHHI:Math.round(hhi*1000)/1000,sourceDiversity:Math.round(entropy*1000)/1000},
+      overview,recommendations,
       platforms:platforms.rows,topics:topics.rows,latestRuns:latestRuns.rows,
       research:{total:Number(research.rows[0]?.total||0),needsReview:Number(research.rows[0]?.needs_review||0),verified:Number(research.rows[0]?.verified||0),dated:Number(research.rows[0]?.dated||0)},
       interpretation:"Descriptive analysis of accessible, stored records only. Topic matches can overlap. Source coverage and automated collection do not measure public approval, voter preference, representativeness or election outcomes."
