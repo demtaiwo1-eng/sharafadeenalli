@@ -10,6 +10,7 @@ const { aggregatePosts, buildReport } = require("./analytics/engine");
 const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
 const { matchSubject } = require("./monitoring/subject-matcher");
+const { createWhatsAppRouter } = require("./meta/whatsapp");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -71,6 +72,8 @@ function adminRequired(req, res, next) {
   if (a.length !== b.length || !require("node:crypto").timingSafeEqual(a, b)) return res.status(401).json({ error: "unauthorized" });
   next();
 }
+app.use("/v1/whatsapp", createWhatsAppRouter({ express, pool, adminRequired }));
+
 function validUrl(value) {
   try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol); } catch { return false; }
 }
@@ -391,6 +394,9 @@ app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
     appSecretConfigured:Boolean(process.env.META_APP_SECRET),
     systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
     supportedObjects:["page","instagram"],
+    whatsappCallbackUrl:"https://camptech-oyo-api.onrender.com/v1/whatsapp/webhook",
+    whatsappSubscriptions:["messages"],
+    requiredWhatsAppPermissions:["whatsapp_business_management","whatsapp_business_messaging"],
     pageSubscriptions:["feed"],
     instagramSubscriptions:["comments","mentions"],
     requiredPagePermissions:["pages_show_list","pages_manage_metadata"],
