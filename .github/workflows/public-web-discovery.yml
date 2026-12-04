@@ -43,6 +43,10 @@ jobs:
           MAX_PAGES: "120"
           CRAWL_DELAY_SECONDS: "2.5"
         run: python scripts/public_web_discovery.py
+      - name: Verify live dashboard with Selenium and Chromium
+        env:
+          CAMPTECH_DASHBOARD_URL: "https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/"
+        run: python scripts/presence_kpi_selenium_smoke.py
       - name: Upload research run files
         if: always()
         uses: actions/upload-artifact@v4
