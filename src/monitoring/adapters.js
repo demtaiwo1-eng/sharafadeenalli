@@ -45,7 +45,7 @@ function cleanHtml(value = "") {
 }
 function xmlValue(block, names) {
   for (const name of names) {
-    const match = block.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
+    const match = block.match(new RegExp("<" + name + "(?:\s[^>]*)?>([\s\\S]*?)</" + name + ">", "i"));
     if (match) return cleanHtml(match[1].replace(/^<!\[CDATA\[|\]\]>$/g,""));
   }
   return "";
@@ -307,7 +307,7 @@ async function facebook(oauthAccessToken, credentials={}) {
     }
     // Optional public Page watchlist. Non-managed Page access works only after Meta grants
     // Page Public Content Access to this app; failed requests are reported, never bypassed.
-    const publicPageIds=[...new Set(String(process.env.META_WATCH_PAGE_IDS||"").split(/[\\s,;]+/).map(x=>x.trim()).filter(x=>/^\\d{5,30}$/.test(x)))].slice(0,25);
+    const publicPageIds=[...new Set(String(process.env.META_WATCH_PAGE_IDS||"").split(/[\s,;]+/).map(x=>x.trim()).filter(x=>/^\d{5,30}$/.test(x)))].slice(0,25);
     diagnostics.publicPagesConfigured=publicPageIds.length;
     diagnostics.publicPagesChecked=0;
     diagnostics.publicPageErrors=0;
