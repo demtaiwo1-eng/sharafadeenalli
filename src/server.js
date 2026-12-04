@@ -1160,9 +1160,9 @@ app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
       pool.query(`SELECT COUNT(*)::int AS all_records,
         COUNT(*) FILTER (WHERE published_at>=NOW()-($1::int*INTERVAL '1 day'))::int AS period_records,
         COUNT(*) FILTER (WHERE published_at>=NOW()-INTERVAL '7 days')::int AS last_7_days,
-        COUNT(*) FILTER (WHERE published_at IS NOT NULL)::int AS dated_records,
-        COUNT(*) FILTER (WHERE post_url IS NOT NULL AND post_url<>'')::int AS linked_records,
-        COUNT(*) FILTER (WHERE post_text ~* '(Oyo|Ibadan|Ogbomoso|Oke[- ]Ogun|Ibarapa|Oyo North|Oyo South|Oyo Central)')::int AS explicit_oyo_records,
+        COUNT(*) FILTER (WHERE published_at>=NOW()-($1::int*INTERVAL '1 day') AND published_at IS NOT NULL)::int AS dated_records,
+        COUNT(*) FILTER (WHERE published_at>=NOW()-($1::int*INTERVAL '1 day') AND post_url IS NOT NULL AND post_url<>'')::int AS linked_records,
+        COUNT(*) FILTER (WHERE published_at>=NOW()-($1::int*INTERVAL '1 day') AND post_text ~* '(Oyo|Ibadan|Ogbomoso|Oke[- ]Ogun|Ibarapa|Oyo North|Oyo South|Oyo Central)')::int AS explicit_oyo_records,
         COUNT(DISTINCT platform)::int AS all_platforms
         FROM social_posts WHERE verification_status<>'excluded'`,[days]),
       pool.query(`SELECT platform,COUNT(*)::int AS records FROM social_posts
@@ -1195,7 +1195,7 @@ app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
     res.set("Cache-Control","no-store");
     res.json({
       generatedAt:new Date().toISOString(),periodDays:days,
-      overview:{allRecords:Number(s.all_records||0),periodRecords:Number(s.period_records||0),last7Days:Number(s.last_7_days||0),activePlatforms:platforms.rows.length,datedRecordsPct:pct(s.dated_records,s.all_records),sourceLinkPct:pct(s.linked_records,s.all_records),explicitOyoEvidencePct:pct(s.explicit_oyo_records,s.all_records),sourceConcentrationHHI:Math.round(hhi*1000)/1000,sourceDiversity:Math.round(entropy*1000)/1000},
+      overview:{allRecords:Number(s.all_records||0),periodRecords:Number(s.period_records||0),last7Days:Number(s.last_7_days||0),activePlatforms:platforms.rows.length,datedRecordsPct:pct(s.dated_records,s.period_records),sourceLinkPct:pct(s.linked_records,s.period_records),explicitOyoEvidencePct:pct(s.explicit_oyo_records,s.period_records),sourceConcentrationHHI:Math.round(hhi*1000)/1000,sourceDiversity:Math.round(entropy*1000)/1000},
       platforms:platforms.rows,topics:topics.rows,latestRuns:latestRuns.rows,
       research:{total:Number(research.rows[0]?.total||0),needsReview:Number(research.rows[0]?.needs_review||0),verified:Number(research.rows[0]?.verified||0),dated:Number(research.rows[0]?.dated||0)},
       interpretation:"Descriptive analysis of accessible, stored records only. Topic matches can overlap. Source coverage and automated collection do not measure public approval, voter preference, representativeness or election outcomes."
