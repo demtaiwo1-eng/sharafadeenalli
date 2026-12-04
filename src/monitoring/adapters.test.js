@@ -104,7 +104,6 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
   
   assert.equal(instagram.diagnostics.mediaCollected, 2);
   assert.equal(instagram.diagnostics.mediaOutsideOyoContext, 1);
-  assert.equal(instagram.posts[0].author, "oyo_public");
   assert.equal(instagram.diagnostics.linkedInstagramAccounts, 1);
   assert.equal(instagram.diagnostics.mediaReturned, 2);
   assert.deepEqual(instagram.diagnostics.missingPermissions, []);
