@@ -547,6 +547,18 @@ app.get("/v1/admin/monitoring/collection-runs", dbRequired, adminRequired, async
   } catch(error){next(error);}
 });
 
+app.get("/v1/monitoring/page-watchlist", (req,res) => {
+  const ids=[...new Set(String(process.env.META_WATCH_PAGE_IDS||"").split(/[\\s,;]+/).map(x=>x.trim()).filter(x=>/^\\d{5,30}$/.test(x)))].slice(0,25);
+  res.set("Cache-Control","no-store");
+  res.json({
+    configured:ids.length>0,
+    count:ids.length,
+    pageIds:ids,
+    accessRequirement:"Pages you do not manage require Meta Page Public Content Access approval. A configured Page ID is not proof that Meta has granted access.",
+    setup:"Set META_WATCH_PAGE_IDS in the backend environment as comma-separated public Facebook Page IDs, then redeploy."
+  });
+});
+
 app.get("/v1/monitoring/coverage", dbRequired, async (req,res,next) => {
   try {
     const result=await pool.query(
