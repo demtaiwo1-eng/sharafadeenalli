@@ -1,5 +1,5 @@
 -- Automatic, rule-based pass/fail for the public-presence KPI.
--- Additive only: preserve all existing evidence and audit history.
+-- Additive and repeatable: preserve existing evidence and audit history.
 ALTER TABLE public.presence_kpi_evidence
   ADD COLUMN IF NOT EXISTS evaluation_method TEXT NOT NULL DEFAULT 'legacy_manual',
   ADD COLUMN IF NOT EXISTS evaluation_rule_version TEXT,
