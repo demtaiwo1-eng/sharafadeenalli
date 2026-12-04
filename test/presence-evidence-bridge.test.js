@@ -44,7 +44,7 @@ test("editorial bridge creates pending evidence using API-calculated counts", as
     async query(sql, params) {
       if (sql.includes("SELECT freshness_days")) return { rowCount: 1, rows: [{ freshness_days: 30 }] };
       return { rows: [{
-        denominator: 5, verified_with_source: 3, attributed_and_reviewed: 2,
+        denominator: 5, verified_with_source: 4, attributed_and_reviewed: 2,
         subject_activity_verified: 1, representative_url: "https://public.example/source/1",
         sources: [{ postId: 1, url: "https://public.example/source/1", decision: "verified" }]
       }] };
@@ -59,12 +59,12 @@ test("editorial bridge creates pending evidence using API-calculated counts", as
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.evidence.verificationStatus, "auto_pass");
-  assert.equal(res.body.evidence.numerator, 3);
+  assert.equal(res.body.evidence.numerator, 4);
   assert.equal(res.body.evidence.denominator, 5);
-  assert.equal(res.body.sample.numerator, 3);
+  assert.equal(res.body.sample.numerator, 4);
   assert.equal(res.body.sample.denominator, 5);
   const insert = calls.find(call => call.sql.includes("INSERT INTO presence_kpi_evidence"));
-  assert.equal(insert.params[1], 3);
+  assert.equal(insert.params[1], 4);
   assert.equal(insert.params[2], 5);
   assert.ok(calls.some(call => call.sql === "COMMIT"));\n  assert.ok(calls.some(call => call.sql.includes("INSERT INTO presence_kpi_audit") && call.params[1] === "auto_pass"));
 });
