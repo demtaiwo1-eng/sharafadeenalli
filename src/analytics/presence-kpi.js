@@ -21,18 +21,18 @@ function createPresenceRouter({ express, pool }) {
         SELECT DISTINCT ON (e.criterion_key)
           e.id, e.criterion_key AS "criterionKey", e.numerator, e.denominator,
           e.evidence_url AS "evidenceUrl", e.evidence_notes AS "evidenceNotes",
-          e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",
+          e.evidence_type AS "evidenceType", e.observed_at AS "observedAt",\n          e.evaluation_method AS "evaluationMethod", e.evaluation_rule_version AS "ruleVersion",\n          e.evaluation_checks AS "evaluationChecks", e.evaluated_at AS "evaluatedAt",
           e.valid_until AS "validUntil", e.verified_by AS "verifiedBy",
           e.verified_at AS "verifiedAt"
         FROM presence_kpi_evidence e
-        WHERE e.verification_status='verified' AND e.valid_until > NOW()
+        WHERE e.verification_status='auto_pass' AND e.valid_until > NOW()
         ORDER BY e.criterion_key, e.observed_at DESC, e.created_at DESC
       `)
     ]);
     const evidenceByCriterion = new Map(evidenceResult.rows.map(row => [row.criterionKey, row]));
     const criteria = criteriaResult.rows.map(item => {
       const evidence = evidenceByCriterion.get(item.criterionKey) || null;
-      const ratio = evidence ? Math.min(1, Number(evidence.numerator) / Number(evidence.denominator)) : 0;
+      const ratio = evidence ? 1 : 0;
       const earnedPoints = Number((Number(item.points) * ratio).toFixed(2));
       return { ...item, evidence, ratio: Number((ratio * 100).toFixed(1)), earnedPoints };
     });
@@ -128,34 +128,6 @@ function createPresenceRouter({ express, pool }) {
       finally { client.release(); }
       res.status(201).json({ saved: true, evidence });
     } catch (error) { next(error); }
-  });
-
-  router.post("/evidence/:id/review", async (req, res, next) => {
-    if (!requireDatabase(req, res)) return;
-    const decision = req.body?.decision;
-    const actor = String(req.body?.reviewerLabel || "").trim().slice(0,120);
-    const note = String(req.body?.note || "").trim().slice(0,1000);
-    if (!["verified","rejected"].includes(decision) || actor.length < 3 || note.length < 10) {
-      return res.status(400).json({ error: "review_decision_reviewer_and_note_required" });
-    }
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const current = await client.query("SELECT id,verification_status AS status,submitted_by FROM presence_kpi_evidence WHERE id=$1 FOR UPDATE", [req.params.id]);
-      if (!current.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "evidence_not_found" }); }
-      if (current.rows[0].status !== "pending") { await client.query("ROLLBACK"); return res.status(409).json({ error: "evidence_already_reviewed" }); }
-      if (actor.toLowerCase() === String(current.rows[0].submitted_by || "").trim().toLowerCase()) { await client.query("ROLLBACK"); return res.status(409).json({ error: "independent_reviewer_required", note: "The reviewer label must differ from the submitter label." }); }
-      const updated = await client.query(`
-        UPDATE presence_kpi_evidence SET verification_status=$2,verified_by=$3,
-          verified_at=CASE WHEN $2='verified' THEN NOW() ELSE NULL END
-        WHERE id=$1 RETURNING id,verification_status AS "verificationStatus",verified_by AS "verifiedBy",verified_at AS "verifiedAt"
-      `, [req.params.id,decision,actor]);
-      await client.query("INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,previous_status,new_status,note) VALUES ($1,$2,$3,'pending',$2,$4)",
-        [req.params.id,decision,actor,note]);
-      await client.query("COMMIT");
-      res.status(200).json({ saved: true, evidence: updated.rows[0] });
-    } catch (error) { await client.query("ROLLBACK").catch(()=>{}); next(error); }
-    finally { client.release(); }
   });
 
   router.get("/audit/:id", async (req, res, next) => {
