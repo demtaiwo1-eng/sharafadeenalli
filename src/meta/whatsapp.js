@@ -192,13 +192,16 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
         }
       }
       for (const event of events) {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
         const eventKey = event.kind === "message" ? String(event.message.id || "") : [event.status.id,event.status.status,event.status.timestamp].join(":");
-        if (!eventKey) continue;
-        const inserted = await pool.query(
+        if (!eventKey) { await client.query("ROLLBACK"); continue; }
+        const inserted = await client.query(
           "INSERT INTO whatsapp_webhook_events (event_key,event_type,payload) VALUES ($1,$2,$3::jsonb) ON CONFLICT (event_key) DO NOTHING RETURNING event_key",
           [eventKey, event.kind, JSON.stringify(event.kind === "message" ? event.message : event.status)]
         );
-        if (!inserted.rowCount) continue;
+        if (!inserted.rowCount) { await client.query("COMMIT"); continue; }
         if (event.kind === "message") {
           const phone = normalizePhone(event.message.from);
           if (!phone) continue;
@@ -212,7 +215,7 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
             "INSERT INTO whatsapp_messages (wamid,phone_number,direction,message_type,body,status,payload,created_at) VALUES ($1,$2,'inbound',$3,$4,'received',$5::jsonb,COALESCE(to_timestamp(NULLIF($6,'')::double precision),NOW())) ON CONFLICT (wamid) DO NOTHING",
             [String(event.message.id), phone, String(event.message.type || "unknown"), text, JSON.stringify(event.message), String(event.message.timestamp || "")]
           );
-          if (/^(stop|stopall|unsubscribe|cancel|end|quit)$/i.test(String(event.message.text?.body || "").trim())) {
+          if (/^(stop|stopall|unsubscribe|cancel|end|quit)$/i.test(text.trim())) {
             await pool.query("UPDATE whatsapp_contacts SET opted_out_at=NOW(),updated_at=NOW() WHERE phone_number=$1", [phone]);
           }
         } else {
@@ -220,6 +223,13 @@ function createWhatsAppRouter({ express, pool, adminRequired }) {
             "UPDATE whatsapp_messages SET status=$2,status_at=COALESCE(to_timestamp(NULLIF($3,'')::double precision),NOW()),error_code=$4 WHERE wamid=$1",
             [String(event.status.id || ""), String(event.status.status || "unknown"), String(event.status.timestamp || ""), String(event.status.errors?.[0]?.code || "")]
           );
+        }
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw error;
+        } finally {
+          client.release();
         }
       }
       res.status(200).json({ received: true, processed: events.length });
