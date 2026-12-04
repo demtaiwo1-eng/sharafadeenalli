@@ -393,7 +393,7 @@ app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
     verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
     appSecretConfigured:Boolean(process.env.META_APP_SECRET),
     systemUserTokenConfigured:Boolean(process.env.META_SYSTEM_USER_TOKEN),
-    supportedObjects:["page","instagram","whatsapp_business_account"],
+    supportedObjects:["page","instagram"],
     whatsappCallbackUrl:"https://camptech-oyo-api.onrender.com/v1/whatsapp/webhook",
     whatsappSubscriptions:["messages"],
     requiredWhatsAppPermissions:["whatsapp_business_management","whatsapp_business_messaging"],
