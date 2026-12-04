@@ -5,80 +5,97 @@ const { createPresenceEvidenceBridgeRouter } = require("../src/analytics/presenc
 function makeRouter(pool) {
   let handler;
   const express = { Router: () => ({ post: (path, fn) => { assert.equal(path, "/from-editorial"); handler = fn; } }) };
-  return { router: createPresenceEvidenceBridgeRouter({ express, pool }), handler: () => handler };
+  return { handler: () => handler, router: createPresenceEvidenceBridgeRouter({ express, pool }) };
 }
 function response() {
   return {
-    statusCode: 200,
-    body: null,
+    statusCode: 200, body: null,
     status(code) { this.statusCode = code; return this; },
     json(value) { this.body = value; return this; }
   };
 }
-
-test("editorial bridge rejects unsupported criteria without querying the database", async () => {
-  const pool = { query: async () => { throw new Error("must not query"); } };
-  const { handler } = makeRouter(pool);
-  const res = response();
-  await handler()({ body: { criterionKey: "official_site_reachability" } }, res, error => { throw error; });
-  assert.equal(res.statusCode, 400);
-  assert.equal(res.body.error, "unsupported_editorial_kpi_criterion");
-});
-
-test("editorial bridge creates pending evidence using API-calculated counts", async () => {
-  const calls = [];
+function makePool(sample, calls) {
   const client = {
     async query(sql, params) {
       calls.push({ sql, params });
       if (sql.includes("INSERT INTO presence_kpi_evidence")) {
         return { rows: [{
           id: "evidence-1", criterionKey: params[0], numerator: params[1],
-          denominator: params[2], evidenceUrl: params[3], verificationStatus: "pending"
+          denominator: params[2], evidenceUrl: params[3],
+          verificationStatus: params[8], evaluatedAt: params[5]
         }] };
       }
       return { rows: [] };
     },
     release() {}
   };
-  const pool = {
-    async query(sql, params) {
+  return {
+    async query(sql) {
       if (sql.includes("SELECT freshness_days")) return { rowCount: 1, rows: [{ freshness_days: 30 }] };
-      return { rows: [{
-        denominator: 5, verified_with_source: 3, attributed_and_reviewed: 2,
-        subject_activity_verified: 1, representative_url: "https://public.example/source/1",
-        sources: [{ postId: 1, url: "https://public.example/source/1", decision: "verified" }]
-      }] };
+      return { rows: [sample] };
     },
     async connect() { return client; }
   };
+}
+
+test("automatic bridge rejects unsupported criteria", async () => {
+  const pool = { query: async () => { throw new Error("must not query"); } };
   const { handler } = makeRouter(pool);
   const res = response();
-  await handler()({
-    body: { criterionKey: "verified_public_updates", numerator: 999, denominator: 1, submittedBy: "Editorial operator" }
-  }, res, error => { throw error; });
-
-  assert.equal(res.statusCode, 201);
-  assert.equal(res.body.evidence.verificationStatus, "pending");
-  assert.equal(res.body.evidence.numerator, 3);
-  assert.equal(res.body.evidence.denominator, 5);
-  assert.equal(res.body.sample.numerator, 3);
-  assert.equal(res.body.sample.denominator, 5);
-  const insert = calls.find(call => call.sql.includes("INSERT INTO presence_kpi_evidence"));
-  assert.equal(insert.params[1], 3);
-  assert.equal(insert.params[2], 5);
-  assert.ok(calls.some(call => call.sql === "COMMIT"));
+  await handler()({ body: { criterionKey: "official_site_reachability" } }, res, error => { throw error; });
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.error, "unsupported_presence_kpi_criterion");
 });
 
-test("editorial bridge refuses an empty reporting period", async () => {
+test("automatic bridge records PASS from API-calculated structural counts", async () => {
+  const calls = [];
+  const pool = makePool({
+    denominator: 5, has_public_url: 4, has_attributed_content: 3,
+    has_subject_and_oyo_context: 2, representative_url: "https://public.example/source/1",
+    sources: [{ postId: 1, url: "https://public.example/source/1" }]
+  }, calls);
+  const { handler } = makeRouter(pool);
+  const res = response();
+  await handler()({ body: { criterionKey: "verified_public_updates", numerator: 999, denominator: 1 } }, res, error => { throw error; });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.evidence.verificationStatus, "auto_pass");
+  assert.equal(res.body.evidence.numerator, 4);
+  assert.equal(res.body.evidence.denominator, 5);
+  assert.equal(res.body.sample.passed, true);
+  const insert = calls.find(call => call.sql.includes("INSERT INTO presence_kpi_evidence"));
+  assert.equal(insert.params[1], 4);
+  assert.equal(insert.params[2], 5);
+  assert.ok(calls.some(call => call.sql === "COMMIT"));
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO presence_kpi_audit") && call.params[1] === "auto_pass"));
+});
+
+test("automatic bridge records FAIL below the 75 percent threshold", async () => {
+  const calls = [];
+  const pool = makePool({
+    denominator: 5, has_public_url: 3, has_attributed_content: 2,
+    has_subject_and_oyo_context: 1, representative_url: "https://public.example/source/1",
+    sources: [{ postId: 1, url: "https://public.example/source/1" }]
+  }, calls);
+  const { handler } = makeRouter(pool);
+  const res = response();
+  await handler()({ body: { criterionKey: "verified_public_updates" } }, res, error => { throw error; });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.evidence.verificationStatus, "auto_fail");
+  assert.equal(res.body.sample.passed, false);
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO presence_kpi_audit") && call.params[1] === "auto_fail"));
+});
+
+test("automatic bridge refuses an empty reporting period", async () => {
   const pool = {
     async query(sql) {
       if (sql.includes("SELECT freshness_days")) return { rowCount: 1, rows: [{ freshness_days: 30 }] };
-      return { rows: [{ denominator: 0, verified_with_source: 0, attributed_and_reviewed: 0, subject_activity_verified: 0, representative_url: null, sources: [] }] };
+      return { rows: [{ denominator: 0, has_public_url: 0, has_attributed_content: 0,
+        has_subject_and_oyo_context: 0, representative_url: null, sources: [] }] };
     }
   };
   const { handler } = makeRouter(pool);
   const res = response();
   await handler()({ body: { criterionKey: "verified_public_updates" } }, res, error => { throw error; });
   assert.equal(res.statusCode, 409);
-  assert.equal(res.body.error, "no_recent_editorial_sample");
+  assert.equal(res.body.error, "no_recent_public_sample");
 });

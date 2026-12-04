@@ -8,7 +8,8 @@
     "start": "node src/server.js",
     "migrate": "node src/migrate.js",
     "check": "node --check src/server.js && node --check src/analytics/presence-kpi.js && node --check src/analytics/presence-evidence-bridge.js && node --check src/migrate.js && node --check src/analytics/engine.js && node --check src/analytics/media-measurement.js && node --check src/monitoring/adapters.js && node --check src/review/editorial.js",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke:presence-kpi": "node scripts/presence-kpi-release-check.js"
   },
   "engines": {
     "node": ">=20"

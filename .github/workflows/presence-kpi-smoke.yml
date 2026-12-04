@@ -1,0 +1,27 @@
+name: Presence KPI production smoke check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install API dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check production KPI endpoints and evidence rules
+        env:
+          CAMPTECH_API_BASE_URL: ${{ secrets.CAMPTECH_API_BASE_URL }}
+          CAMPTECH_ADMIN_API_TOKEN: ${{ secrets.CAMPTECH_ADMIN_API_TOKEN }}
+        run: npm run smoke:presence-kpi
