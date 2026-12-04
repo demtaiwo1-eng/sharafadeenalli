@@ -382,6 +382,34 @@ async function syncPublicSources() {
   }
 }
 
+
+let fastPublicSearchBusy=false;
+let fastPublicSearchBackoffUntil=0;
+let fastPublicSearchBackoffMs=10000;
+let fastPublicSearchLast={status:"starting",lastCheckedAt:null,postsReturned:0,newPosts:0,error:null};
+async function runFastPublicSearch(){
+  if(!pool||fastPublicSearchBusy||Date.now()<fastPublicSearchBackoffUntil)return;
+  fastPublicSearchBusy=true;
+  const startedAt=new Date();
+  fastPublicSearchLast={...fastPublicSearchLast,status:"running",lastCheckedAt:startedAt.toISOString(),error:null};
+  try{
+    const result=await runAdapter("bluesky");
+    for(const item of (result.posts||[])){
+      if(!item.url||!validUrl(item.url)||!item.publishedAt||Number.isNaN(Date.parse(item.publishedAt)))continue;
+      await storeSocialPost({platform:"bluesky",externalId:String(item.id||item.url).slice(0,240),postUrl:item.url,authorHandle:item.author||"",postText:item.text||"",publishedAt:item.publishedAt,queryMatched:true});
+    }
+    const count=await pool.query("SELECT COUNT(*)::int AS added FROM social_posts WHERE platform='bluesky' AND ingested_at >= $1",[startedAt.toISOString()]);
+    fastPublicSearchBackoffMs=10000;
+    fastPublicSearchBackoffUntil=0;
+    fastPublicSearchLast={status:"succeeded",lastCheckedAt:new Date().toISOString(),postsReturned:(result.posts||[]).length,newPosts:Number(count.rows[0]?.added||0),error:null,note:result.note||""};
+  }catch(error){
+    const limited=Number(error.status)===429;
+    if(limited){fastPublicSearchBackoffUntil=Date.now()+fastPublicSearchBackoffMs;fastPublicSearchBackoffMs=Math.min(fastPublicSearchBackoffMs*2,5*60*1000);}
+    fastPublicSearchLast={status:limited?"rate_limited":"failed",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:String(error.message||"public_search_failed").slice(0,160),retryAfterMs:Math.max(0,fastPublicSearchBackoffUntil-Date.now())};
+    console.warn(JSON.stringify({level:"warn",source:"fast_public_search",status:limited?429:null,message:fastPublicSearchLast.error}));
+  }finally{fastPublicSearchBusy=false;}
+}
+
 const META_WEBHOOK_CALLBACK_URL="https://camptech-oyo-api.onrender.com/v1/webhooks/meta";
 app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
   res.set("Cache-Control","no-store");
@@ -459,6 +487,11 @@ app.post("/v1/webhooks/meta",dbRequired,async(req,res,next)=>{
   } catch(error) { next(error); }
 });
 
+
+app.get("/v1/monitoring/live-search-status",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  res.json({...fastPublicSearchLast,intervalMs:10000,source:"Bluesky public search",note:"The rapid scanner covers public Bluesky search results only. Other platforms depend on their own API permissions, webhooks, collection schedules and quotas."});
+});
 
 app.get("/v1/monitoring/scope", (req, res) => {
   res.set("Cache-Control", "public, max-age=300");
@@ -727,7 +760,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
     }
     const q=String(req.query.q||"").trim().slice(0,120).replace(/[%_]/g," ");
     const values=[from.toISOString(),to.toISOString()];
-    let where="platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
+    let where="platform IN ('youtube','facebook','instagram','reddit','mastodon','news_rss','gdelt','bluesky') AND verification_status <> 'excluded' AND published_at >= $1 AND published_at < $2";
     if(q) {
       values.push("%"+q+"%");
       where+=" AND post_text ILIKE $"+values.length;
@@ -1066,7 +1099,7 @@ app.use((error, req, res, next) => {
   console.error(JSON.stringify({ level: "error", message: error.message, path: req.path }));
   res.status(500).json({ error: "internal_server_error" });
 });
-const server = app.listen(port, () => { console.log(JSON.stringify({ level: "info", message: "CampTech API listening", port })); setTimeout(syncPublicSources, 1000); setInterval(syncPublicSources, Math.max(60000, Number(process.env.COLLECTION_INTERVAL_MS || 900000))); setTimeout(backfillUnindexedPostTerms, 3000); setInterval(backfillUnindexedPostTerms, 300000); });
+const server = app.listen(port, () => { console.log(JSON.stringify({ level: "info", message: "CampTech API listening", port })); setTimeout(syncPublicSources, 1000); setInterval(syncPublicSources, Math.max(60000, Number(process.env.COLLECTION_INTERVAL_MS || 900000))); setTimeout(runFastPublicSearch, 1500); setInterval(runFastPublicSearch, 10000); setTimeout(backfillUnindexedPostTerms, 3000); setInterval(backfillUnindexedPostTerms, 300000); });
 async function shutdown() {
   server.close(async () => { if (pool) await pool.end(); process.exit(0); });
   setTimeout(() => process.exit(1), 10000).unref();
