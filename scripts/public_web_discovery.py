@@ -15,6 +15,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.robotparser
 from collections import Counter
 from datetime import datetime, timezone
@@ -76,6 +77,19 @@ def digest(value: str) -> str:
 
 def normalize_term(value: str) -> str:
     return re.sub(r"\s+", " ", value or "").strip(" -|:").strip()[:120]
+
+def is_relevant_term(value: str) -> bool:
+    phrase = normalize_term(value)
+    if not (4 <= len(phrase) <= 100):
+        return False
+    if re.search(r"^(ai mode|next|previous|past (24 hours|week|month|year)|images|videos|maps|news|shopping|tools|filters?)$", phrase, re.I):
+        return False
+    if re.search(r"\\b(oyo rooms?|oyo hotels?|oyorooms)\\b", phrase, re.I):
+        return False
+    return bool(re.search(
+        r"(sarafadeen|sharafadeen|sarafadin|sharafadin|senator\\s+(alli|ali)|\\balli\\b|\\bali\\b|\\boyo\\b|ibadan|ogbomosho|ogbomoso|ibarapa|oke[- ]ogun|apc|national assembly|constituency|public service|press release)",
+        phrase, re.I
+    ))
 
 def make_driver():
     options = Options()
