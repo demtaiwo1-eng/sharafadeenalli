@@ -22,7 +22,7 @@ const INTEGRATIONS = [
 function isConfigured(id, env) {
   const item = INTEGRATIONS.find(entry => entry.id === id);
   if (!item) return false;
-  if (id === "bluesky") return true; // Public search is available without an account; credentials are optional for account-specific features.
+  if (id === "bluesky") return Boolean(env.BLUESKY_HANDLE && env.BLUESKY_APP_PASSWORD);
   if (id === "whatsapp") return Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_WEBHOOK_VERIFY_TOKEN && env.WHATSAPP_BUSINESS_ACCOUNT_ID && env.WHATSAPP_PHONE_NUMBER_ID && (env.WHATSAPP_ACCESS_TOKEN || env.META_SYSTEM_USER_TOKEN));
   if (id === "youtube") return Boolean(env.YOUTUBE_API_KEY || (env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET && env.YOUTUBE_REFRESH_TOKEN));
   if (id === "telegram") return Boolean(env.TELEGRAM_BOT_TOKEN || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
