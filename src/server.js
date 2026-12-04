@@ -1152,6 +1152,57 @@ app.get("/v1/whatsapp/templates",dbRequired,adminRequired,async(req,res,next)=>{
   } catch(error){next(error);}
 });
 
+
+app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
+  try {
+    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),180);
+    const [summary,platforms,topics,latestRuns,research]=await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS all_records,
+        COUNT(*) FILTER (WHERE published_at>=NOW()-($1::int*INTERVAL '1 day'))::int AS period_records,
+        COUNT(*) FILTER (WHERE published_at>=NOW()-INTERVAL '7 days')::int AS last_7_days,
+        COUNT(*) FILTER (WHERE published_at IS NOT NULL)::int AS dated_records,
+        COUNT(*) FILTER (WHERE post_url IS NOT NULL AND post_url<>'')::int AS linked_records,
+        COUNT(*) FILTER (WHERE post_text ~* '(Oyo|Ibadan|Ogbomoso|Oke[- ]Ogun|Ibarapa|Oyo North|Oyo South|Oyo Central)')::int AS explicit_oyo_records,
+        COUNT(DISTINCT platform)::int AS all_platforms
+        FROM social_posts WHERE verification_status<>'excluded'`,[days]),
+      pool.query(`SELECT platform,COUNT(*)::int AS records FROM social_posts
+        WHERE verification_status<>'excluded' AND published_at>=NOW()-($1::int*INTERVAL '1 day')
+        GROUP BY platform ORDER BY records DESC`,[days]),
+      pool.query(`WITH recent AS (SELECT post_text FROM social_posts WHERE verification_status<>'excluded' AND published_at>=NOW()-($1::int*INTERVAL '1 day'))
+        SELECT topic,COUNT(*)::int AS records FROM recent CROSS JOIN LATERAL (VALUES
+        ('Governance',post_text ~* '(governance|government|senate|assembly|policy|budget|legislation)'),
+        ('Infrastructure',post_text ~* '(road|bridge|transport|power|water|housing|drainage|infrastructure)'),
+        ('Economy and jobs',post_text ~* '(job|employment|business|economy|inflation|market|salary|investment)'),
+        ('Education',post_text ~* '(school|student|teacher|education|university|scholarship)'),
+        ('Health',post_text ~* '(health|hospital|clinic|medical|medicine)'),
+        ('Agriculture',post_text ~* '(farm|agriculture|farmer|food|crop)'),
+        ('Security',post_text ~* '(security|police|crime|kidnap|safety|violence)')
+        ) AS x(topic,matched) WHERE matched GROUP BY topic ORDER BY records DESC`,[days]),
+      pool.query(`SELECT DISTINCT ON (platform) platform,status,started_at,finished_at,posts_seen,replies_seen,errors_count,coverage_note
+        FROM collection_runs ORDER BY platform,started_at DESC`),
+      pool.query(`SELECT COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE review_status='needs_review')::int AS needs_review,
+        COUNT(*) FILTER (WHERE review_status='verified')::int AS verified,
+        COUNT(*) FILTER (WHERE published_at IS NOT NULL)::int AS dated
+        FROM research_documents`)
+    ]);
+    const total=platforms.rows.reduce((n,row)=>n+Number(row.records||0),0);
+    const shares=platforms.rows.map(row=>Number(row.records||0)/Math.max(1,total));
+    const hhi=shares.reduce((n,share)=>n+share*share,0);
+    const entropy=shares.length>1?(-shares.reduce((n,share)=>n+(share?share*Math.log(share):0),0)/Math.log(shares.length)):0;
+    const s=summary.rows[0]||{};
+    const pct=(n,d)=>d?Math.round((Number(n)/Number(d))*1000)/10:0;
+    res.set("Cache-Control","no-store");
+    res.json({
+      generatedAt:new Date().toISOString(),periodDays:days,
+      overview:{allRecords:Number(s.all_records||0),periodRecords:Number(s.period_records||0),last7Days:Number(s.last_7_days||0),activePlatforms:platforms.rows.length,datedRecordsPct:pct(s.dated_records,s.all_records),sourceLinkPct:pct(s.linked_records,s.all_records),explicitOyoEvidencePct:pct(s.explicit_oyo_records,s.all_records),sourceConcentrationHHI:Math.round(hhi*1000)/1000,sourceDiversity:Math.round(entropy*1000)/1000},
+      platforms:platforms.rows,topics:topics.rows,latestRuns:latestRuns.rows,
+      research:{total:Number(research.rows[0]?.total||0),needsReview:Number(research.rows[0]?.needs_review||0),verified:Number(research.rows[0]?.verified||0),dated:Number(research.rows[0]?.dated||0)},
+      interpretation:"Descriptive analysis of accessible, stored records only. Topic matches can overlap. Source coverage and automated collection do not measure public approval, voter preference, representativeness or election outcomes."
+    });
+  } catch(error){next(error);}
+});
+
 app.use((req, res) => res.status(404).json({ error: "not_found" }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
