@@ -120,7 +120,7 @@ function createPresenceRouter({ express, pool }) {
         `, [body.criterionKey,numerator,denominator,url,notes,body.evidenceType || "manual_audit",observedAt.toISOString(),validUntil.toISOString(),String(body.submittedBy || "CampTech operator").slice(0,120)]);
         evidence = inserted.rows[0];
         await client.query("INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,new_status,note) VALUES ($1,'submitted',$2,'pending',$3)",
-          [evidence.id,evidence.criterionKey,notes.slice(0,500)]);
+          [evidence.id,String(body.submittedBy || "CampTech operator").slice(0,120),notes.slice(0,500)]);
         await client.query("COMMIT");
       } catch (error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
       finally { client.release(); }
