@@ -35,12 +35,10 @@ class DiscoveryRulesTests(unittest.TestCase):
             self.assertFalse(discovery.robots_allowed("https://example.org/public/article"))
 
     def test_robots_disallow_is_respected(self):
-        robots = io.BytesIO(b"User-agent: *\nDisallow: /private\n")
-        with patch.object(discovery, "urlopen", return_value=robots):
+        with patch.object(discovery, "urlopen", return_value=io.BytesIO(b"User-agent: *\nDisallow: /private\n")):
             self.assertFalse(discovery.robots_allowed("https://example.org/private/article"))
-            robots.seek(0)
-            with patch.object(discovery, "urlopen", return_value=io.BytesIO(b"User-agent: *\nDisallow: /private\n")):
-                self.assertTrue(discovery.robots_allowed("https://example.org/public/article"))
+        with patch.object(discovery, "urlopen", return_value=io.BytesIO(b"User-agent: *\nDisallow: /private\n")):
+            self.assertTrue(discovery.robots_allowed("https://example.org/public/article"))
 
 
 if __name__ == "__main__":
