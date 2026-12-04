@@ -99,3 +99,31 @@ test("automatic bridge refuses an empty reporting period", async () => {
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.error, "no_recent_public_sample");
 });
+
+
+test("public activity denominator includes only subject-matched records", async () => {
+  const calls = [];
+  const pool = makePool({
+    denominator: 37, has_public_url: 37, has_attributed_content: 34,
+    subject_denominator: 4, has_subject_and_oyo_context: 3,
+    representative_url: "https://public.example/oyo-report",
+    representative_subject_url: "https://public.example/subject-post",
+    sources: [
+      { postId: 1, url: "https://public.example/subject-post", subjectMatch: true },
+      { postId: 2, url: "https://public.example/unrelated-oyo-post", subjectMatch: false }
+    ]
+  }, calls);
+  const { handler } = makeRouter(pool);
+  const res = response();
+  await handler()({ body: { criterionKey: "public_activity_evidence" } }, res, error => { throw error; });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.evidence.numerator, 3);
+  assert.equal(res.body.evidence.denominator, 4);
+  assert.equal(res.body.evidence.verificationStatus, "auto_pass");
+  assert.equal(res.body.sample.totalCollectedPosts, 37);
+  assert.equal(res.body.sample.subjectMatchedPosts, 4);
+  assert.equal(res.body.sample.denominatorScope, "subject-matched posts only");
+  const insert = calls.find(call => call.sql.includes("INSERT INTO presence_kpi_evidence"));
+  assert.equal(insert.params[2], 4);
+  assert.equal(insert.params[3], "https://public.example/subject-post");
+});
