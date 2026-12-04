@@ -1236,7 +1236,7 @@ app.get("/v1/monitoring/report", dbRequired, async (req,res,next) => {
   } catch(error){next(error);}
 });
 
-app.use("/v1/admin/monitoring/url-submissions", adminRequired, createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSocialPost }));
+app.use("/v1/admin/monitoring/url-submissions", dbRequired, adminRequired, createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSocialPost }));
 
 app.use((req, res) => res.status(404).json({ error: "not_found" }));
 app.use((error, req, res, next) => {
