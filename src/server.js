@@ -13,6 +13,7 @@ const { matchSubject } = require("./monitoring/subject-matcher");
 const { createEditorialRouter } = require("./review/editorial");
 const { createPresenceRouter } = require("./analytics/presence-kpi");
 const { createPresenceEvidenceBridgeRouter } = require("./analytics/presence-evidence-bridge");
+const { buildGeographyCoverage } = require("./monitoring/geography");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -557,6 +558,18 @@ app.get("/v1/monitoring/research/summary", dbRequired, async (req,res,next) => {
     res.set("Cache-Control","no-store");
     res.json({generatedAt:new Date().toISOString(),periodDays:days,totals:totals.rows[0],newRecordsInPeriod:recent.rows[0].records,sources:sources.rows,discoveredTerms:terms.rows,note:"Search-index discoveries are unverified leads until reviewed; they are excluded from verified public updates by default."});
   } catch(error){next(error);}
+});
+
+app.get("/v1/monitoring/geography", dbRequired, async (req,res,next) => {
+  try {
+    const days=Math.min(Math.max(Number.parseInt(req.query.days,10)||180,1),365);
+    const result=await pool.query(
+      "SELECT id::text AS id,'social_post' AS record_type,post_text AS text,published_at FROM social_posts WHERE published_at >= NOW()-($1::int*INTERVAL '1 day') AND verification_status <> 'excluded' UNION ALL SELECT id::text,'social_thread',content,COALESCE(published_at,ingested_at) AS published_at FROM social_threads WHERE COALESCE(published_at,ingested_at) >= NOW()-($1::int*INTERVAL '1 day') UNION ALL SELECT id::text,'public_update',title || ' ' || summary,published_at FROM public_updates WHERE status='published' AND published_at >= NOW()-($1::int*INTERVAL '1 day') ORDER BY published_at DESC NULLS LAST LIMIT 5000",
+      [days]
+    );
+    res.set("Cache-Control","no-store");
+    res.json(buildGeographyCoverage(result.rows,days,new Date().toISOString()));
+  } catch(error) { next(error); }
 });
 
 app.get("/v1/monitoring/scope", (req, res) => {
