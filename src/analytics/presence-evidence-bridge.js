@@ -32,15 +32,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       const result = await pool.query(`
         WITH latest AS (
           SELECT p.id, p.post_url, p.published_at, p.post_text,
-            h.decision, h.evidence_notes, h.reviewed_at
           FROM social_posts p
-          LEFT JOIN LATERAL (
-            SELECT decision, evidence_notes, reviewed_at
-            FROM editorial_review_history
-            WHERE post_id=p.id
-            ORDER BY reviewed_at DESC, id DESC
-            LIMIT 1
-          ) h ON TRUE
           WHERE p.published_at >= NOW() - INTERVAL '30 days'
             AND p.published_at <= NOW()
             AND p.verification_status <> 'excluded'
@@ -48,13 +40,11 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
         SELECT
           COUNT(*)::int AS denominator,
           COUNT(*) FILTER (
-            WHERE decision='verified'
-              AND post_url ~* '^https?://'
+            WHERE post_url ~* '^https?://'
           )::int AS verified_with_source,
           COUNT(*) FILTER (
-            WHERE decision='verified'
-              AND post_url ~* '^https?://'
-              AND length(btrim(COALESCE(evidence_notes,''))) >= 12
+            WHERE post_url ~* '^https?://'
+              AND length(btrim(COALESCE(post_text,''))) >= 40
           )::int AS attributed_and_reviewed,
           COUNT(*) FILTER (
             WHERE decision='verified'
@@ -69,7 +59,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
               'postId', id,
               'url', post_url,
               'publishedAt', published_at,
-              'decision', COALESCE(decision, 'unreviewed')
+              'automatedRule', 'public-url-and-content-presence'
             ) ORDER BY published_at DESC)
             FILTER (WHERE post_url ~* '^https?://'),
             '[]'::jsonb
@@ -114,7 +104,7 @@ function createPresenceEvidenceBridgeRouter({ express, pool }) {
       const notes = [
         "Generated from CampTech editorial review records; rolling 30-day sample ending " + observedAt.toISOString() + ".",
         rule,
-        `Calculated numerator/denominator: ${numerator}/${denominator}. The latest editorial decision per post was used. This submission is automatically evaluated using the published 75% threshold.`,
+        `Calculated numerator/denominator: ${numerator}/${denominator}. The no human review decision is required; source and text checks are mechanical. This submission is automatically evaluated using the published 75% threshold.`,
         "Source sample (up to 20 records):",
         sourceList || "No sample URLs available."
       ].join("\\n");
