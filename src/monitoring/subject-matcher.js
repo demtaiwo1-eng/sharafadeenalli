@@ -2,9 +2,9 @@
 
 const FIRST_NAME_VARIANTS = [
   "sarafadeen", "sharafadeen", "sarafadin", "sharafadin",
-  "sarafadeem", "sharafadeem", "sarafadin", "sharafadin"
+  "sarafadeem", "sharafadeem", "sarafadin", "sharafadin", "sarafad", "sharafa"
 ];
-const SURNAME_VARIANTS = ["alli", "ali"];
+const SURNAME_VARIANTS = ["alli", "ali", "ally", "allli", "alii"];
 const TITLE_TERMS = new Set(["senator", "sen", "distinguished", "hon", "honourable"]);
 const OYO_TERMS = new Set([
   "oyo", "ibadan", "ogbomosho", "ogbomoso", "iseyin", "saki",
@@ -48,7 +48,7 @@ function firstNameMatch(token) {
 function generateSearchQueries() {
   const combined = FIRST_NAME_VARIANTS.flatMap(first => SURNAME_VARIANTS.map(last => '"' + first + " " + last + '"'));
   const firstNames = [...new Set(FIRST_NAME_VARIANTS)];
-  return [...new Set([...combined, ...firstNames, '"senator alli"', '"senator ali"'])];
+  return [...new Set([...combined, ...firstNames, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"'])];
 }
 function matchSubject(text, context = "") {
   const content = String(text || "");
@@ -58,7 +58,7 @@ function matchSubject(text, context = "") {
   for (let i = 0; i < allTokens.length; i++) {
     const hit = firstNameMatch(allTokens[i]);
     if (hit.matched) firstHits.push({ index: i, ...hit });
-    if (SURNAME_VARIANTS.includes(allTokens[i])) surnameHits.push({ index: i, token: allTokens[i] });
+    if (SURNAME_VARIANTS.includes(allTokens[i]) || editDistance(allTokens[i], "alli", 1) <= 1) surnameHits.push({ index: i, token: allTokens[i] });
   }
   const oyoContext = allTokens.some(token => OYO_TERMS.has(token));
   const titleContext = allTokens.some(token => TITLE_TERMS.has(token));
