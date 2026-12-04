@@ -38,3 +38,17 @@ ALTER TABLE public.presence_kpi_audit
 
 CREATE INDEX IF NOT EXISTS presence_kpi_auto_latest_idx
   ON public.presence_kpi_evidence(criterion_key, verification_status, evaluated_at DESC, created_at DESC);
+
+-- Clarify the three current rules as structural checks, not factual verification.
+UPDATE public.presence_kpi_criteria
+SET title = CASE criterion_key
+  WHEN 'verified_public_updates' THEN 'Public updates with source URLs'
+  WHEN 'source_attribution' THEN 'Public URL and substantive text presence'
+  WHEN 'public_activity_evidence' THEN 'Subject-name and Oyo-context text match'
+  ELSE title END,
+description = CASE criterion_key
+  WHEN 'verified_public_updates' THEN 'Automated structural check that sampled public-post records contain a public HTTP(S) source URL; this does not verify factual truth.'
+  WHEN 'source_attribution' THEN 'Automated structural check that sampled records contain a public URL and at least 40 characters of text; this does not verify factual attribution.'
+  WHEN 'public_activity_evidence' THEN 'Automated text-pattern check for a supported subject-name spelling and Oyo geographic context alongside a public URL; this does not prove the underlying activity.'
+  ELSE description END
+WHERE criterion_key IN ('verified_public_updates','source_attribution','public_activity_evidence');
