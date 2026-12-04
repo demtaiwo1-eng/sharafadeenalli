@@ -1,0 +1,50 @@
+name: CampTech public web discovery
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: camptech-public-web-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Chrome and ChromeDriver
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+          install-chromedriver: true
+      - name: Install collector dependencies
+        run: python -m pip install -r requirements-research.txt
+      - name: Run public search discovery with Selenium and Chromium
+        env:
+          CAMPTECH_API_BASE_URL: ${{ secrets.CAMPTECH_API_BASE_URL }}
+          CAMPTECH_ADMIN_API_TOKEN: ${{ secrets.CAMPTECH_ADMIN_API_TOKEN }}
+          HEADLESS: "true"
+          MAX_QUERIES: "55"
+          MAX_PAGES: "120"
+          CRAWL_DELAY_SECONDS: "2.5"
+        run: python scripts/public_web_discovery.py
+      - name: Upload research run files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camptech-public-research-${{ github.run_id }}
+          path: research-output/
+          if-no-files-found: ignore
+          retention-days: 14
