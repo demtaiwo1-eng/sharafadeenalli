@@ -27,11 +27,13 @@ function createPresenceRouter({ express, pool }) {
           e.valid_until AS "validUntil", e.verified_by AS "verifiedBy",
           e.verified_at AS "verifiedAt"
         FROM presence_kpi_evidence e
-        WHERE e.verification_status='auto_pass' AND e.valid_until > NOW()
         ORDER BY e.criterion_key, e.observed_at DESC, e.created_at DESC
       `)
     ]);
-    const evidenceByCriterion = new Map(evidenceResult.rows.map(row => [row.criterionKey, row]));
+    const latestByCriterion = new Map(evidenceResult.rows.map(row => [row.criterionKey, row]));
+    const evidenceByCriterion = new Map([...latestByCriterion.entries()].map(([key, row]) => [key,
+      row.verificationStatus === "auto_pass" && new Date(row.validUntil).getTime() > Date.now() ? row : null
+    ]));
     const criteria = criteriaResult.rows.map(item => {
       const evidence = evidenceByCriterion.get(item.criterionKey) || null;
       const ratio = evidence ? 1 : 0;
@@ -86,51 +88,6 @@ function createPresenceRouter({ express, pool }) {
           e.created_at DESC LIMIT 200
       `);
       res.set("Cache-Control", "no-store"); res.json({ items: result.rows });
-    } catch (error) { next(error); }
-  });
-
-  router.post("/evidence", async (req, res, next) => {
-    if (!requireDatabase(req, res)) return;
-    const body = req.body || {};
-    const numerator = Number(body.numerator), denominator = Number(body.denominator);
-    const url = String(body.evidenceUrl || "").trim();
-    const notes = String(body.evidenceNotes || "").trim();
-    const observedAt = new Date(body.observedAt);
-    const validUntil = new Date(body.validUntil);
-    const allowedTypes = new Set(["manual_audit","system_check","platform_export","official_record"]);
-    let parsedUrl;
-    try { parsedUrl = new URL(url); } catch {}
-    if (!body.criterionKey || !Number.isSafeInteger(numerator) || numerator < 0 ||
-        !Number.isSafeInteger(denominator) || denominator < 1 || numerator > denominator ||
-        !parsedUrl || !["https:","http:"].includes(parsedUrl.protocol) ||
-        notes.length < 20 || notes.length > 3000 ||
-        !allowedTypes.has(body.evidenceType || "manual_audit") ||
-        Number.isNaN(observedAt.getTime()) || observedAt > new Date() || Number.isNaN(validUntil.getTime()) ||
-        validUntil <= observedAt || validUntil <= new Date()) {
-      return res.status(400).json({ error: "invalid_evidence_payload", note: "Supply a valid criterion, integer numerator/denominator, public HTTP(S) evidence URL, 20+ character audit note, observed date and future validity date." });
-    }
-    try {
-      const criterion = await pool.query("SELECT criterion_key, freshness_days AS \"freshnessDays\" FROM presence_kpi_criteria WHERE criterion_key=$1", [body.criterionKey]);
-      if (!criterion.rowCount) return res.status(400).json({ error: "unknown_criterion" });
-      const maximumValidity = new Date(observedAt.getTime() + Number(criterion.rows[0].freshnessDays) * 86400000);
-      if (validUntil > maximumValidity) return res.status(400).json({ error: "evidence_validity_exceeds_criterion_freshness", note: "Evidence validity cannot exceed the criterion freshness window." });
-      const client = await pool.connect();
-      let evidence;
-      try {
-        await client.query("BEGIN");
-        const inserted = await client.query(`
-          INSERT INTO presence_kpi_evidence
-          (criterion_key,numerator,denominator,evidence_url,evidence_notes,evidence_type,observed_at,valid_until,submitted_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-          RETURNING id,criterion_key AS "criterionKey",verification_status AS "verificationStatus"
-        `, [body.criterionKey,numerator,denominator,url,notes,body.evidenceType || "manual_audit",observedAt.toISOString(),validUntil.toISOString(),String(body.submittedBy || "CampTech operator").slice(0,120)]);
-        evidence = inserted.rows[0];
-        await client.query("INSERT INTO presence_kpi_audit (evidence_id,action,actor_label,new_status,note) VALUES ($1,'submitted',$2,'pending',$3)",
-          [evidence.id,String(body.submittedBy || "CampTech operator").slice(0,120),notes.slice(0,500)]);
-        await client.query("COMMIT");
-      } catch (error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
-      finally { client.release(); }
-      res.status(201).json({ saved: true, evidence });
     } catch (error) { next(error); }
   });
 
