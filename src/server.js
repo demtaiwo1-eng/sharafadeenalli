@@ -30,7 +30,7 @@ app.use(cors({ origin(origin, cb) {
   if (!origin || origins.includes(origin)) return cb(null, true);
   return cb(new Error("Origin not allowed"));
 }, methods: ["GET", "POST", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] }));
-app.use(express.json({ limit: "64kb" }));
+app.use(express.json({ limit: "64kb", verify(req, res, buffer) { req.rawBody = Buffer.from(buffer); } }));
 app.use("/v1", rateLimit({ windowMs: 60000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
 
 function dbRequired(req, res, next) {
@@ -381,6 +381,48 @@ async function syncPublicSources() {
     sourceSyncBusy = false;
   }
 }
+
+const META_WEBHOOK_CALLBACK_URL="https://camptech-oyo-api.onrender.com/v1/webhooks/meta";
+app.get("/v1/monitoring/webhook-readiness",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  res.json({
+    callbackUrl:META_WEBHOOK_CALLBACK_URL,
+    verificationTokenConfigured:Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN),
+    appSecretConfigured:Boolean(process.env.META_APP_SECRET),
+    supportedObjects:["page","instagram"],
+    pageSubscriptions:["feed"],
+    instagramSubscriptions:["comments","mentions"],
+    requiredPagePermissions:["pages_show_list","pages_manage_metadata"],
+    requiredInstagramPermissions:["instagram_manage_comments","pages_manage_metadata"],
+    note:"Meta must verify this callback and each Page/professional account must be subscribed in the Meta app. Webhook events trigger a fresh permitted collector run; they do not grant access by themselves."
+  });
+});
+app.get("/v1/webhooks/meta",(req,res)=>{
+  const mode=String(req.query["hub.mode"]||"");
+  const token=String(req.query["hub.verify_token"]||"");
+  const challenge=String(req.query["hub.challenge"]||"");
+  const expected=String(process.env.META_WEBHOOK_VERIFY_TOKEN||"");
+  if(mode==="subscribe" && expected && token===expected && challenge.length<=500) return res.status(200).type("text/plain").send(challenge);
+  return res.sendStatus(403);
+});
+app.post("/v1/webhooks/meta",dbRequired,(req,res)=>{
+  const secret=String(process.env.META_APP_SECRET||"");
+  const signature=String(req.get("x-hub-signature-256")||"");
+  if(!secret || !req.rawBody || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return res.sendStatus(401);
+  const crypto=require("node:crypto");
+  const expected="sha256="+crypto.createHmac("sha256",secret).update(req.rawBody).digest("hex");
+  const supplied=Buffer.from(signature,"utf8"), calculated=Buffer.from(expected,"utf8");
+  if(supplied.length!==calculated.length || !crypto.timingSafeEqual(supplied,calculated)) return res.sendStatus(401);
+  const object=String(req.body?.object||"");
+  const provider=object==="instagram"?"instagram":object==="page"?"facebook":null;
+  if(!provider) return res.status(200).json({received:true,ignored:true,reason:"unsupported_object"});
+  if(sourceSyncBusy) return res.status(200).json({received:true,collectionStarted:false,reason:"collection_already_running"});
+  sourceSyncBusy=true;
+  res.status(200).json({received:true,collectionStarted:true,provider});
+  void runConfiguredAdapter(provider).catch(error=>{
+    console.warn(JSON.stringify({level:"warn",source:"meta_webhook_collection",provider,message:error.message}));
+  }).finally(()=>{sourceSyncBusy=false;});
+});
 
 
 app.get("/v1/monitoring/scope", (req, res) => {
