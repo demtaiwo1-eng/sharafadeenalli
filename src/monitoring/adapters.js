@@ -559,8 +559,8 @@ async function gdelt() {
 
 let blueskySearchTurn = 0;
 async function bluesky() {
-  // Public AppView search. Alternate spelling variants so one request is made per scan.
-  const query = blueskySearchTurn++ % 2 === 0 ? "Sarafadeen" : "Sharafadeen";
+  // Public AppView search. Rotate the monitored first-name spelling variants one request per scan.
+  const query = FIRST_NAME_VARIANTS[blueskySearchTurn++ % FIRST_NAME_VARIANTS.length];
   const url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=" +
     encodeURIComponent(query) + "&sort=latest&limit=100";
   const data = await fetchJson(url, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
