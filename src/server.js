@@ -11,6 +11,7 @@ const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
 const { matchSubject } = require("./monitoring/subject-matcher");
 const { createEditorialRouter } = require("./review/editorial");
+const { createPresenceRouter } = require("./analytics/presence-kpi");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -73,6 +74,7 @@ function adminRequired(req, res, next) {
   next();
 }
 app.use("/v1/admin/editorial", adminRequired, createEditorialRouter({ express, pool }));
+app.use("/v1/admin/presence", adminRequired, createPresenceRouter({ express, pool }));
 function validUrl(value) {
   try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol); } catch { return false; }
 }

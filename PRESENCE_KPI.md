@@ -1,0 +1,66 @@
+# CampTech Oyo — Auditable Public Presence KPI
+
+## Purpose and interpretation
+
+The Public Presence KPI measures the availability, accuracy, discoverability and serviceability of public information. It is not a measure of political support, persuasion, voter sentiment, popularity or campaign effectiveness. The 75% threshold is an operational target, not a guarantee or a marketing claim.
+
+## Scoring formula
+
+There are 19 fixed criteria worth exactly 100 points. For each criterion:
+
+`earned points = criterion points × min(verified numerator ÷ denominator, 1)`
+
+The total score is the sum of earned criterion points. Numerators and denominators are integer counts from a documented audit or source export. The ratio is capped at 100%; over-performance on one criterion cannot compensate by creating extra points. Unmeasured criteria, pending evidence, rejected evidence and expired evidence earn zero.
+
+A component is marked:
+- **Not measured** — no current verified evidence exists for any criterion in the component.
+- **Partially measured** — at least one, but not all, criteria have current verified evidence.
+- **Measured** — all criteria have current verified evidence.
+
+The overall score is labelled provisional until all criteria have current verified evidence. The score and evidence-coverage percentage must always be displayed together.
+
+## Components and weights
+
+| Component | Weight |
+|---|---:|
+| Official information accuracy and completeness | 15 |
+| Search discoverability | 20 |
+| Publishing consistency and accessibility | 20 |
+| Verified public activity | 20 |
+| Official platform coverage | 15 |
+| Public enquiry responsiveness | 10 |
+| **Total** | **100** |
+
+Each component is split into fixed, documented criteria in `migrations/008_auditable_presence_kpi.sql`. Criterion weights and freshness windows are stored in `presence_kpi_criteria`.
+
+## Evidence rules
+
+Every submission must include:
+- Criterion key.
+- Integer numerator and denominator.
+- Public HTTP(S) evidence URL.
+- Audit notes of at least 20 characters describing the test, sample and limitations.
+- Observation timestamp and future validity deadline.
+- Evidence type and submitter label.
+
+New evidence starts as **pending** and has no score impact. An administrator must explicitly verify or reject it with a reviewer label and reason. Each submission and review is retained in `presence_kpi_audit`. The latest verified, unexpired evidence per criterion is used. Evidence expires at its recorded `valid_until`; refresh it after the next audit. Never substitute a configured connection for a successful sync, or a reported project milestone for verified completion.
+
+## Operating cadence
+
+- Website availability, platform sync health and indexability: weekly or on each scheduled technical check.
+- Search indexing, link integrity, publishing and accessibility: at least every 14–30 days.
+- Official profile accuracy and channel inventory: at least every 30–90 days.
+- Project and public activity records: verify each new milestone and refresh stale records.
+- Enquiry responsiveness: review monthly using aggregate counts; do not store unnecessary sensitive message content in KPI evidence.
+
+## API
+
+All routes are protected by the existing `ADMIN_API_TOKEN` middleware:
+- `GET /v1/admin/presence/score`
+- `GET /v1/admin/presence/criteria`
+- `GET /v1/admin/presence/evidence`
+- `POST /v1/admin/presence/evidence`
+- `POST /v1/admin/presence/evidence/:id/review`
+- `GET /v1/admin/presence/audit/:id`
+
+Migration 008 is additive and idempotent. The startup migration script applies only this new migration inside a transaction after confirming the initial CampTech schema exists. It does not reset, truncate or replace existing application tables.
