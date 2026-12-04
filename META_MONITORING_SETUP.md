@@ -35,7 +35,7 @@ The collector checks for `instagram_manage_comments`. If Meta has not granted it
 
 Page Insights are collected only for managed Pages that the monitoring team explicitly selects. This prevents unrelated Page performance from being mixed into the public subject-monitoring results.
 
-1. Set `META_INSIGHTS_PAGE_IDS` to comma-separated IDs of Pages you manage and on which the connected user has the `ANALYZE` task.
+1. Set `META_INSIGHTS_PAGE_IDS` to comma-separated IDs (up to five) of Pages you manage and on which the connected user has the `ANALYZE` task.
 2. Confirm that `read_insights` and `pages_read_engagement` are granted in the Meta Login for Business configuration.
 3. Reconnect Facebook and run a collection cycle.
 4. Check Monitoring team tools for media views, unique media views, post engagements, follower count and engagement per unique view.
