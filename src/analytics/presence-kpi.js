@@ -141,10 +141,10 @@ function createPresenceRouter({ express, pool }) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const current = await client.query("SELECT id,verification_status AS status,submitted_by AS "submittedBy" FROM presence_kpi_evidence WHERE id=$1 FOR UPDATE", [req.params.id]);
+      const current = await client.query("SELECT id,verification_status AS status,submitted_by FROM presence_kpi_evidence WHERE id=$1 FOR UPDATE", [req.params.id]);
       if (!current.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "evidence_not_found" }); }
       if (current.rows[0].status !== "pending") { await client.query("ROLLBACK"); return res.status(409).json({ error: "evidence_already_reviewed" }); }
-      if (actor.toLowerCase() === String(current.rows[0].submittedBy || "").trim().toLowerCase()) { await client.query("ROLLBACK"); return res.status(409).json({ error: "independent_reviewer_required", note: "The reviewer label must differ from the submitter label." }); }
+      if (actor.toLowerCase() === String(current.rows[0].submitted_by || "").trim().toLowerCase()) { await client.query("ROLLBACK"); return res.status(409).json({ error: "independent_reviewer_required", note: "The reviewer label must differ from the submitter label." }); }
       const updated = await client.query(`
         UPDATE presence_kpi_evidence SET verification_status=$2,verified_by=$3,
           verified_at=CASE WHEN $2='verified' THEN NOW() ELSE NULL END
