@@ -322,7 +322,7 @@ async function runConfiguredAdapter(name) {
     }
     if(!result.configured) status="partial";
     if(providerDiagnostics) {
-      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.publicPageErrors || providerDiagnostics.commentFetchErrors || 0);
+      const providerErrors = Number(providerDiagnostics.pagesWithErrors || providerDiagnostics.accountsWithErrors || providerDiagnostics.publicPageErrors || providerDiagnostics.insightsErrors || providerDiagnostics.commentFetchErrors || 0);
       errors += providerErrors;
       const hasProviderErrors = Boolean(providerDiagnostics.errorClass || providerErrors);
       const hasMissingAccess = ["facebook","instagram"].includes(name) && Boolean(providerDiagnostics.missingPermissions?.length || providerDiagnostics.missingCommentPermissions?.length || (name==="facebook" && providerDiagnostics.pagesFound===0) || (name==="instagram" && providerDiagnostics.linkedInstagramAccounts===0));
