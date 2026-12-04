@@ -112,9 +112,8 @@ def bing_search(driver, query):
         })
     for a in soup.select("a[href*='q=']"):
         phrase = normalize_term(a.get_text(" ", strip=True))
-        if 4 <= len(phrase) <= 100 and phrase.lower() != query.lower():
-            if not re.search(r"^(images|videos|maps|news|shopping|tools)$", phrase, re.I):
-                related.add(phrase)
+        if phrase.lower() != query.lower() and is_relevant_term(phrase):
+            related.add(phrase)
     return results, related
 
 def duckduckgo_search(driver, query):
@@ -138,7 +137,7 @@ def duckduckgo_search(driver, query):
         })
     for node in soup.select(".related-searches a, a.result__url"):
         phrase = normalize_term(node.get_text(" ", strip=True))
-        if 4 <= len(phrase) <= 100:
+        if is_relevant_term(phrase):
             related.add(phrase)
     return results, related
 
@@ -152,8 +151,16 @@ def robots_allowed(url):
         parser = urllib.robotparser.RobotFileParser()
         parser.parse(content.splitlines())
         return parser.can_fetch("CampTechPublicResearchBot", url)
-    except Exception:
+    except urllib.error.HTTPError as exc:
+        # RFC 9309: a missing robots.txt (404) means no robots rules are published.
+        # Keep failing closed for forbidden, rate-limited and server-error responses.
+        if exc.code == 404:
+            return True
+        print(f"[ROBOTS SKIP] {robots_url}: HTTP {exc.code}")
+        return False
+    except Exception as exc:
         # Fail closed when robots policy cannot be checked.
+        print(f"[ROBOTS SKIP] {robots_url}: {type(exc).__name__}")
         return False
 
 def extract_page(driver, result):
@@ -235,7 +242,7 @@ def discover_queries(driver):
                         all_results[key]["query"] += " | " + query
                 for phrase in related:
                     phrase = normalize_term(phrase)
-                    if phrase and phrase.lower() not in {x.lower() for x in discovered} and len(discovered) < MAX_QUERIES + 30:
+                    if is_relevant_term(phrase) and phrase.lower() not in {x.lower() for x in discovered} and len(discovered) < MAX_QUERIES + 30:
                         discovered.add(phrase)
             except (TimeoutException, WebDriverException) as exc:
                 print(f"[SEARCH SKIP] {query}: {type(exc).__name__}")
@@ -257,7 +264,7 @@ def discover_queries(driver):
                         all_results[key]["query"] = existing + " | " + query
                 for phrase in related:
                     phrase = normalize_term(phrase)
-                    if phrase and len(discovered) < MAX_QUERIES + 30:
+                    if is_relevant_term(phrase) and len(discovered) < MAX_QUERIES + 30:
                         discovered.add(phrase)
             except (TimeoutException, WebDriverException) as exc:
                 print(f"[RELATED SEARCH SKIP] {query}: {type(exc).__name__}")
