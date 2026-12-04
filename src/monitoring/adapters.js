@@ -1,5 +1,5 @@
-const ANCHOR = /(^|[^\p{L}\p{N}_])(?:#?sh?arafadeen(?:alli)?|#?sh?arafadeen\s+alli|#?senator\s+(?:sh?arafadeen\s+)?alli)(?![\p{L}\p{N}_])/iu;
-const DEFAULT_QUERY = 'Sarafadeen OR Sharafadeen';
+const { generateSearchQueries, matchSubject } = require("./subject-matcher");
+const DEFAULT_QUERY = generateSearchQueries().join("|");
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
@@ -47,7 +47,7 @@ function xmlValue(block, names) {
   }
   return "";
 }
-function exactAnchor(text) { return ANCHOR.test(String(text || "")); }
+function exactAnchor(text, context = "") { return matchSubject(text, context).matched; }
 
 const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
@@ -265,8 +265,10 @@ async function facebook(oauthAccessToken, credentials={}) {
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
-          const identityMatch=exactAnchor(page.name);
-          const oyoContext=isOyoSocialItem(text) || identityMatch;
+          const subjectMatch=matchSubject(text,page.name);
+          const identityMatch=matchSubject(page.name).matched;
+          if(!subjectMatch.matched) continue;
+          const oyoContext=subjectMatch.matched;
           if(!post.permalink_url || !post.created_time) continue;
           diagnostics.postsCollected++;
           if(oyoContext) diagnostics.postsMatchingOyo++;
@@ -274,7 +276,7 @@ async function facebook(oauthAccessToken, credentials={}) {
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
           // Every post on a Page explicitly authorised by the connected user is eligible.
           // Oyo relevance remains a separate analytics label; it is not used to drop comments.
-          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true};
+          const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(post.id+"/comments",{
@@ -343,7 +345,10 @@ async function instagram(oauthAccessToken, credentials={}) {
           if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
           // All media on a linked professional account authorised by the user is eligible.
           // Oyo relevance is classified separately so the report can disclose unconfirmed geography.
-          const item={id:media.id,text,url:media.permalink,author:media.username || page.name || "",publishedAt:media.timestamp,replies:[],queryMatched:true};
+          const author=media.username || page.name || "";
+          const subjectMatch=matchSubject(text,author);
+          if(!subjectMatch.matched) continue;
+          const item={id:media.id,text,url:media.permalink,author,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
               const comments=await fetchMetaEdge(metaGraphUrl(media.id+"/comments",{
