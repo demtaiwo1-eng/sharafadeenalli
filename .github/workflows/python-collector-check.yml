@@ -1,0 +1,29 @@
+name: Public research collector syntax check
+
+on:
+  push:
+    paths:
+      - "scripts/public_web_discovery.py"
+      - "requirements-research.txt"
+      - ".github/workflows/python-collector-check.yml"
+  pull_request:
+    paths:
+      - "scripts/public_web_discovery.py"
+      - "requirements-research.txt"
+      - ".github/workflows/python-collector-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile collector
+        run: python -m py_compile scripts/public_web_discovery.py
+      - name: Install collector dependencies
+        run: python -m pip install -r requirements-research.txt
