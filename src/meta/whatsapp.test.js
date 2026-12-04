@@ -4,6 +4,7 @@ const { normalizePhone, extractMessageText, signatureIsValid } = require("./what
 
 test("normalizes only E.164 phone numbers", () => {
   assert.equal(normalizePhone("+234 801-234-5678"), "+2348012345678");
+  assert.equal(normalizePhone("2348012345678"), "+2348012345678");
   assert.equal(normalizePhone("08012345678"), null);
   assert.equal(normalizePhone("+012345678"), null);
 });
