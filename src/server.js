@@ -849,7 +849,7 @@ app.get("/v1/monitoring/collected", dbRequired, async (req,res,next) => {
     }
     values.push(limit);
     const result=await pool.query(
-      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\" FROM social_posts WHERE "+where+" ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $"+values.length,
+      "SELECT platform, post_url AS \"sourceUrl\", author_handle AS \"authorHandle\", source_author_id AS \"sourceAuthorId\", post_text AS text, published_at AS \"publishedAt\", ingested_at AS \"ingestedAt\", collected_at AS \"collectedAt\", matched_phrase AS \"matchedPhrase\", match_reason AS \"matchReason\", match_confidence AS \"matchConfidence\", collection_method AS \"collectionMethod\" FROM social_posts WHERE "+where+" ORDER BY published_at DESC NULLS LAST, ingested_at DESC LIMIT $"+values.length,
       values
     );
     res.set("Cache-Control","no-store");
