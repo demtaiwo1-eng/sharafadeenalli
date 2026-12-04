@@ -183,7 +183,7 @@ function createMonitoringUrlRouter({ express, pool, getOAuthAccessToken, storeSo
           [submissionId, String(resolved.externalId), postId, String(resolved.text || "").slice(0, 12000), String(resolved.author || "").slice(0, 160), resolved.authorId || null, resolved.publishedAt, matchedPhrase || null, match.matchType, match.confidence]);
         return res.status(201).json({ id: submissionId, status: "relevant_match", postId, matchType: match.matchType, confidence: match.confidence, note: "The platform returned the post, the subject matcher qualified it, and it was stored in the archive." });
       } catch (error) {
-        const permissionDenied = [401, 403].includes(Number(error.status));
+        const permissionDenied = [401, 403].includes(Number(error.status)) || ["10", "190", "200"].includes(String(error.providerCode || ""));
         const rateLimited = Number(error.status) === 429;
         const status = permissionDenied ? "permission_denied" : "collection_failed";
         const errorCode = rateLimited ? "provider_rate_limited" : error.providerCode || error.message || "provider_collection_failed";
