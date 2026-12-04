@@ -1,7 +1,8 @@
 const { generateSearchQueries, matchSubject, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
 const SEARCH_QUERIES = generateSearchQueries();
-const DEFAULT_QUERY = SEARCH_QUERIES.join("|");
-const REDDIT_QUERY = SEARCH_QUERIES.map(query => query.includes(" ") ? query : '"' + query + '"' ).join(" OR ");
+const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"'])];
+const DEFAULT_QUERY = PROVIDER_TERMS.join("|");
+const REDDIT_QUERY = PROVIDER_TERMS.join(" OR ");
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
