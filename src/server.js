@@ -881,12 +881,12 @@ app.get("/v1/monitoring/hashtag", dbRequired, async (req, res, next) => {
   try {
     const tag = String(req.query.tag || "Sarafadeen").trim().replace(/^#/, "").toLowerCase();
     if (tag !== "sarafadeen") return res.status(400).json({ error: "unsupported_hashtag" });
-    const where = "('#sarafadeen' = ANY(matched_hashtags) OR '#sarafadeenalli' = ANY(matched_hashtags) OR post_text ILIKE '%Sarafadeen Alli%') AND verification_status <> 'excluded'";
+    const where = "(matched_phrase IS NOT NULL OR '#sarafadeen' = ANY(matched_hashtags) OR '#sarafadeenalli' = ANY(matched_hashtags) OR post_text ILIKE '%Sarafadeen Alli%' OR post_text ILIKE '%Sharafadeen Alli%') AND verification_status <> 'excluded'";
     const [totals, platforms, hourly, posts] = await Promise.all([
       pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE published_at >= NOW() - INTERVAL '24 hours')::int AS \"last24h\", COUNT(*) FILTER (WHERE published_at >= NOW() - INTERVAL '1 hour')::int AS \"lastHour\", MAX(ingested_at) AS \"latestAt\" FROM social_posts WHERE " + where),
       pool.query("SELECT platform, COUNT(*)::int AS count FROM social_posts WHERE " + where + " GROUP BY platform ORDER BY count DESC"),
       pool.query("SELECT date_trunc('hour', published_at) AS bucket, COUNT(*)::int AS count FROM social_posts WHERE " + where + " AND published_at >= NOW() - INTERVAL '24 hours' GROUP BY bucket ORDER BY bucket"),
-      pool.query("SELECT platform, post_url AS \"postUrl\", author_handle AS \"authorHandle\", post_text AS \"postText\", published_at AS \"publishedAt\" FROM social_posts WHERE " + where + " ORDER BY published_at DESC LIMIT 30")
+      pool.query("SELECT platform, post_url AS \"postUrl\", author_handle AS \"authorHandle\", post_text AS \"postText\", published_at AS \"publishedAt\", matched_phrase AS \"matchedPhrase\", match_reason AS \"matchReason\", match_confidence AS \"matchConfidence\" FROM social_posts WHERE " + where + " ORDER BY published_at DESC LIMIT 30")
     ]);
     res.set("Cache-Control", "no-store");
     res.json({ tag: "#Sarafadeen", ...totals.rows[0], platforms: platforms.rows, hourly: hourly.rows, posts: posts.rows, generatedAt: new Date().toISOString() });
