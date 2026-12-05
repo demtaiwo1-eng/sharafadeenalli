@@ -35,7 +35,7 @@ test("workforce router exposes login, bootstrap, assignment and review endpoints
   const express=mockExpress();
   createWorkforceRouter({express,pool:{},bootstrapToken:"bootstrap-secret"});
   const paths=express.routes.map(route=>route.method+" "+route.path);
-  for(const expected of ["GET /status","POST /bootstrap","POST /login","GET /me","GET /overview","GET /agents","GET /assignments","POST /assignments","POST /assignments/:id/reports","POST /assignments/:id/reviews","GET /audit"]) {
+  for(const expected of ["GET /status","POST /bootstrap","POST /login","GET /me","POST /change-password","GET /overview","GET /agents","GET /assignments","POST /assignments","POST /assignments/:id/reports","POST /assignments/:id/reviews","GET /audit"]) {
     assert.ok(paths.includes(expected),expected);
   }
 });
@@ -135,4 +135,20 @@ test("workforce protected routes reject requests without a bearer session",()=>{
   assert.equal(res.statusCode,401);
   assert.equal(res.body.error,"workforce_unauthorized");
   assert.equal(nextCalled,false);
+});
+
+test("password changes require the current password and reject a wrong current password",async()=>{
+  const express=mockExpress();
+  const stored=await hashPassword("A-secure-current-password-2026!");
+  const pool={async query(sql) {
+    if(sql.includes("SELECT password_hash FROM workforce_users"))return {rows:[{password_hash:stored}],rowCount:1};
+    throw new Error("No writes should occur for a wrong current password");
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused"});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/change-password");
+  const req={body:{currentPassword:"wrong-current-password",newPassword:"A-secure-new-password-2026!"},workforceUser:{id:9,role:"specialist"}};
+  const res=response();
+  await route.handlers[0](req,res,error=>{throw error;});
+  assert.equal(res.statusCode,401);
+  assert.equal(res.body.error,"current_password_incorrect");
 });
