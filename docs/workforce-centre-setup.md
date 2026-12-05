@@ -19,7 +19,8 @@ The Workforce Centre is a private operations area inside the existing CampTech a
 - The browser holds the token in memory only. Reloading the page requires signing in again.
 - Roles: owner, admin, director, specialist, reviewer and viewer.
 - Team accounts are created by an authorised owner/admin. A random temporary password is shown once; the administrator must pass it securely to the team member. There is no email delivery service configured in this release.
-- Password reset revokes the target user's existing sessions.
+- Users can change their own password after confirming the current password; other active sessions are revoked while the current session remains active.
+- Owner/admin password reset revokes the target user's existing sessions and returns a temporary password once.
 
 ## Assignment lifecycle
 
