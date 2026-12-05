@@ -83,3 +83,56 @@ test("bootstrap creates the first owner and returns a one-time session token",as
   assert.ok(sessionInsert);
   assert.equal(await verifyPassword("A-secure-owner-password-2026",storedPasswordHash),true);
 });
+
+test("login returns an opaque token and stores only its hash",async()=>{
+  const express=mockExpress();
+  const passwordHash=await hashPassword("A-secure-login-password-2026!");
+  let storedSession=null;
+  const user={id:7,email:"team@example.com",display_name:"Team Member",role:"specialist",password_hash:passwordHash};
+  const pool={async query(sql,params=[]) {
+    if(sql.includes("SELECT id,email,display_name,role,password_hash FROM workforce_users"))return {rows:[user],rowCount:1};
+    if(sql.includes("INSERT INTO workforce_sessions")){storedSession=params;return {rows:[],rowCount:1};}
+    return {rows:[],rowCount:1};
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused"});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/login");
+  const res=response();
+  await route.handlers[0]({body:{email:"TEAM@example.com",password:"A-secure-login-password-2026!"}},res,error=>{throw error;});
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.user.role,"specialist");
+  assert.ok(res.body.token);
+  assert.equal(storedSession[0],hashToken(res.body.token));
+  assert.notEqual(storedSession[0],res.body.token);
+});
+
+test("independent reviewers cannot review assignments they created",async()=>{
+  const express=mockExpress();
+  const pool={async query(sql) {
+    if(sql.includes("FROM workforce_assignments a LEFT JOIN workforce_users u"))return {rows:[{
+      id:12,created_by:3,assigned_user_id:8,status:"submitted"
+    }],rowCount:1};
+    throw new Error("Review should be blocked before writing: "+sql);
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused"});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/assignments/:id/reviews");
+  const req={params:{id:"12"},body:{decision:"approved",notes:"Checked evidence."},workforceUser:{id:3,role:"reviewer"}};
+  const res=response();
+  let nextCalled=false;
+  route.handlers[0](req,res,()=>{nextCalled=true;});
+  assert.equal(nextCalled,true);
+  await route.handlers[1](req,res,error=>{throw error;});
+  assert.equal(res.statusCode,409);
+  assert.equal(res.body.error,"independent_review_required");
+});
+
+test("workforce protected routes reject requests without a bearer session",()=>{
+  const express=mockExpress();
+  createWorkforceRouter({express,pool:{query:async()=>({rows:[],rowCount:0})},bootstrapToken:"unused"});
+  const middleware=express.routes.find(item=>item.method==="USE").handlers[0];
+  const res=response();
+  let nextCalled=false;
+  middleware({get:()=>""},res,()=>{nextCalled=true;});
+  assert.equal(res.statusCode,401);
+  assert.equal(res.body.error,"workforce_unauthorized");
+  assert.equal(nextCalled,false);
+});
