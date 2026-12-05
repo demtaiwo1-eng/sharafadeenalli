@@ -27,7 +27,7 @@ jobs:
           const { getIntegrationCatalog } = require('./src/integrations/catalog');
           const entries = getIntegrationCatalog({});
           const ids = entries.map(entry => entry.id);
-          assert.equal(entries.length, 18, 'expected the 18 currently implemented integration entries');
+          assert.equal(entries.length, 19, 'expected the 19 catalogue entries including GDELT');
           assert.equal(new Set(ids).size, ids.length, 'integration IDs must be unique');
           for (const entry of entries) {
             assert.ok(entry.name && entry.docs && entry.kind, 'each integration needs a name, docs URL and category');
@@ -35,7 +35,18 @@ jobs:
             assert.equal(typeof entry.configured, 'boolean');
           }
           const publicApi = entries.find(entry => entry.id === 'hacker_news');
-          assert.equal(publicApi.connectionStatus, 'public_access_unverified');
+          assert.equal(publicApi.connectionStatus, 'public_access_not_tested');
+          assert.equal(publicApi.configurationStatus, 'no_credentials_required');
+          assert.equal(publicApi.connected, false);
+          assert.equal(publicApi.collectorStatus, 'not_implemented');
+          const gdelt = entries.find(entry => entry.id === 'gdelt');
+          assert.ok(gdelt, 'GDELT must appear because the public collector is implemented');
+          assert.equal(gdelt.collectorStatus, 'implemented');
+          assert.equal(gdelt.connectionStatus, 'public_access_not_tested');
+          const configuredFacebook = getIntegrationCatalog({ META_APP_ID: 'app', META_APP_SECRET: 'secret', FACEBOOK_ACCESS_TOKEN: 'token' }).find(entry => entry.id === 'facebook');
+          assert.equal(configuredFacebook.configurationStatus, 'credentials_present');
+          assert.equal(configuredFacebook.connectionStatus, 'credentials_present_not_validated');
+          assert.equal(configuredFacebook.connected, false);
           const x = getIntegrationCatalog({ X_BEARER_TOKEN: 'test-token' }).find(entry => entry.id === 'x');
           assert.equal(x.configured, true);
           assert.equal(JSON.stringify(entries).includes('test-token'), false, 'catalogue must never expose secret values');

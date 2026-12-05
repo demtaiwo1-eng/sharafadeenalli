@@ -13,6 +13,7 @@ const INTEGRATIONS = [
   { id: "telegram", name: "Telegram", kind: "social", auth: "bot_or_client", env: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_API_ID", "TELEGRAM_API_HASH"], capabilities: ["authorised_channel_posts", "channel_discussions"], access: "Bot must be added with suitable permissions, or use an authorised Telegram client; private content is not in scope", docs: "https://core.telegram.org/" },
   { id: "discord", name: "Discord", kind: "community", auth: "bot", env: ["DISCORD_BOT_TOKEN", "DISCORD_APPLICATION_ID"], capabilities: ["authorised_server_messages", "threads", "replies"], access: "Bot installation and explicit server/channel permissions required", docs: "https://discord.com/developers/docs/intro" },
   { id: "news_rss", name: "News and RSS feeds", kind: "publisher", auth: "feed_urls", env: ["NEWS_RSS_FEEDS"], capabilities: ["articles", "headlines", "publisher_feeds"], access: "Public RSS/Atom feeds and publisher terms", docs: "https://www.rssboard.org/rss-specification" },
+  { id: "gdelt", name: "GDELT public news search", kind: "publisher", auth: "public_api", env: [], capabilities: ["news_search", "article_metadata"], access: "Free public DOC 2.0 search; rate limits apply and indexed article metadata is not a complete news archive", docs: "https://www.gdeltproject.org/" },
   { id: "government_open_data", name: "Government and election open data", kind: "public_data", auth: "optional_api_key", env: ["GOVERNMENT_DATA_API_KEY", "INEC_API_BASE_URL"], capabilities: ["official_releases", "legislation", "election_data", "public_datasets"], access: "Use official public APIs, open datasets and published feeds; verify provenance and update cadence", docs: "https://data.gov.ng/" },
   { id: "twitch", name: "Twitch", kind: "video", auth: "oauth", env: ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET", "TWITCH_ACCESS_TOKEN"], capabilities: ["channels", "streams", "videos", "clips", "chat_where_authorised"], access: "Helix API with registered app and OAuth; chat access and retention are separately governed", docs: "https://dev.twitch.tv/docs/api/" },
   { id: "tumblr", name: "Tumblr", kind: "social", auth: "oauth", env: ["TUMBLR_CONSUMER_KEY", "TUMBLR_CONSUMER_SECRET", "TUMBLR_OAUTH_TOKEN", "TUMBLR_OAUTH_SECRET"], capabilities: ["blogs", "posts", "tagged_posts_where_supported"], access: "Register an application and follow Tumblr API rate limits and content access rules", docs: "https://www.tumblr.com/docs/en/api/v2" },
@@ -32,13 +33,49 @@ function isConfigured(id, env) {
   return item.env.length > 0 && item.env.every(key => Boolean(env[key]));
 }
 
+const COLLECTOR_STATUS = Object.freeze({
+  bluesky: "implemented",
+  reddit: "implemented",
+  youtube: "implemented",
+  facebook: "implemented",
+  whatsapp: "separate_webhook_integration",
+  instagram: "implemented",
+  mastodon: "implemented",
+  news_rss: "implemented",
+  gdelt: "implemented",
+  x: "not_wired_in_current_collector_dispatch",
+  threads: "not_implemented",
+  tiktok: "not_implemented",
+  linkedin: "not_implemented",
+  telegram: "not_implemented",
+  discord: "not_implemented",
+  government_open_data: "not_implemented",
+  twitch: "not_implemented",
+  tumblr: "not_implemented",
+  hacker_news: "not_implemented"
+});
+
 function getIntegrationCatalog(env = process.env) {
-  return INTEGRATIONS.map(({ env: requiredEnv, ...item }) => ({
-    ...item,
-    configured: isConfigured(item.id, env),
-    requiredEnvironment: requiredEnv,
-    connectionStatus: item.auth === "public_api" ? "public_access_unverified" : (isConfigured(item.id, env) ? "configured_not_tested" : "not_configured")
-  }));
+  return INTEGRATIONS.map(({ env: requiredEnv, ...item }) => {
+    const configured = isConfigured(item.id, env);
+    const collectorStatus = COLLECTOR_STATUS[item.id] || "not_verified";
+    const configurationStatus = item.auth === "public_api"
+      ? "no_credentials_required"
+      : configured ? "credentials_present" : "missing_credentials";
+    const connectionStatus = item.auth === "public_api"
+      ? "public_access_not_tested"
+      : configured ? "credentials_present_not_validated" : "not_configured";
+    return {
+      ...item,
+      configured,
+      requiredEnvironment: requiredEnv,
+      configurationStatus,
+      connectionStatus,
+      collectorStatus,
+      connected: false,
+      statusMeaning: "Credential presence and collector implementation are separate from live provider authentication and permission validation. No provider is labelled connected by this catalogue alone."
+    };
+  });
 }
 
 module.exports = { getIntegrationCatalog };
