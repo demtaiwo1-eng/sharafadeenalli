@@ -165,7 +165,16 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
     const agentId=String(req.body?.assignedAgentId||"").trim()||null;
     const userId=req.body?.assignedUserId?Number(req.body.assignedUserId):null;
     if(!title||!description||!criteria.length||!["low","normal","high","critical"].includes(priority)||(!agentId&&!userId))return res.status(400).json({error:"title_description_acceptance_criteria_priority_and_assignee_required"});
+    if(userId!==null&&!Number.isInteger(userId))return res.status(400).json({error:"invalid_assigned_user"});
     try {
+      if(agentId) {
+        const agent=await pool.query("SELECT id FROM workforce_agents WHERE id=$1 AND is_active=TRUE",[agentId]);
+        if(!agent.rowCount)return res.status(400).json({error:"assigned_agent_not_found"});
+      }
+      if(userId!==null) {
+        const user=await pool.query("SELECT id FROM workforce_users WHERE id=$1 AND is_active=TRUE",[userId]);
+        if(!user.rowCount)return res.status(400).json({error:"assigned_user_not_found"});
+      }
       const created=await pool.query(`INSERT INTO workforce_assignments(project_key,title,description,acceptance_criteria,priority,assigned_user_id,assigned_agent_id,created_by)
         VALUES('camptech',$1,$2,$3::jsonb,$4,$5,$6,$7) RETURNING id`,
         [title,description,JSON.stringify(criteria),priority,userId,agentId,req.workforceUser.id]);
@@ -176,13 +185,13 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
 
   router.patch("/assignments/:id",async(req,res,next)=>{
     const id=Number(req.params.id),status=String(req.body?.status||"");
-    if(!Number.isInteger(id)||id<1||!STATUSES.has(status)||["approved","rejected","changes_requested"].includes(status))return res.status(400).json({error:"invalid_assignment_update"});
+    if(!Number.isInteger(id)||id<1||!["queued","in_progress","blocked","cancelled"].includes(status))return res.status(400).json({error:"invalid_assignment_update"});
     try {
       const current=await getAssignment(id);
       if(!current)return res.status(404).json({error:"assignment_not_found"});
       const privileged=["owner","admin","director"].includes(req.workforceUser.role);
       if(!privileged&&Number(current.assigned_user_id)!==req.workforceUser.id)return res.status(403).json({error:"assignment_not_assigned_to_user"});
-      if(["owner","admin","director"].includes(req.workforceUser.role)===false&&["cancelled","queued"].includes(status))return res.status(403).json({error:"status_change_not_permitted"});
+      if(!privileged&&!["in_progress","blocked"].includes(status))return res.status(403).json({error:"status_change_not_permitted"});
       await pool.query("UPDATE workforce_assignments SET status=$2,updated_at=NOW() WHERE id=$1",[id,status]);
       await audit(req.workforceUser.id,"assignment_status_changed","assignment",id,{from:current.status,to:status});
       res.json({item:await getAssignment(id)});
