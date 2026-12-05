@@ -97,3 +97,15 @@ INSERT INTO public.workforce_agents (id,name,title,specialty,capabilities,senior
 ('marketing-director','Senior Marketing & Communications Strategist','Marketing & Communications','Public information strategy, editorial operations and measurement','["communications strategy","editorial planning","media operations","measurement"]'::jsonb,'Senior-level capability benchmark; verified through reviewed delivery evidence, not a claimed human employment history.'),
 ('human-factors-specialist','Human Factors & Research Ethics Specialist','Human Factors & Research','Usability research, accessibility, informed consent and research ethics','["human factors","research design","consent","ethical review"]'::jsonb,'Senior-level capability benchmark; verified through qualified human-professional review where licensure or clinical judgement is required.')
 ON CONFLICT (id) DO NOTHING;
+
+-- Keep the audit history append-only for ordinary application roles.
+CREATE OR REPLACE FUNCTION public.prevent_workforce_audit_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'workforce audit events are append-only';
+END;
+$$;
+DROP TRIGGER IF EXISTS workforce_audit_append_only ON public.workforce_audit_events;
+CREATE TRIGGER workforce_audit_append_only
+BEFORE UPDATE OR DELETE ON public.workforce_audit_events
+FOR EACH ROW EXECUTE FUNCTION public.prevent_workforce_audit_mutation();
