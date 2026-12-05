@@ -121,6 +121,21 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
 
   router.use(authRequired);
   router.get("/me",(req,res)=>res.json({user:req.workforceUser}));
+  router.post("/change-password",async(req,res,next)=>{
+    const currentPassword=req.body?.currentPassword,newPassword=req.body?.newPassword;
+    if(typeof currentPassword!=="string"||!validatePassword(newPassword))return res.status(400).json({error:"current_password_and_12_character_new_password_required"});
+    if(currentPassword===newPassword)return res.status(400).json({error:"new_password_must_be_different"});
+    try {
+      const result=await pool.query("SELECT password_hash FROM workforce_users WHERE id=$1 AND is_active=TRUE",[req.workforceUser.id]);
+      if(!result.rowCount||!await verifyPassword(currentPassword,result.rows[0].password_hash))return res.status(401).json({error:"current_password_incorrect"});
+      const passwordHash=await hashPassword(newPassword);
+      await pool.query("UPDATE workforce_users SET password_hash=$2,updated_at=NOW() WHERE id=$1",[req.workforceUser.id,passwordHash]);
+      await pool.query("DELETE FROM workforce_sessions WHERE user_id=$1 AND token_hash<>$2",[req.workforceUser.id,req.workforceTokenHash]);
+      await audit(req.workforceUser.id,"password_changed","user",req.workforceUser.id,{otherSessionsRevoked:true});
+      res.set("Cache-Control","no-store").json({changed:true,otherSessionsRevoked:true});
+    } catch(error){next(error);}
+  });
+
   router.post("/logout",async(req,res,next)=>{
     try {await pool.query("DELETE FROM workforce_sessions WHERE token_hash=$1",[req.workforceTokenHash]);await audit(req.workforceUser.id,"logout","session",null,{});res.set("Cache-Control","no-store");res.json({loggedOut:true});}
     catch(error){next(error);}
