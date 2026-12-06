@@ -8,7 +8,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
-print("CampTech dashboard Selenium check v1")
+print("CampTech dashboard Selenium check v2")
 
 URL = os.environ.get(
     "CAMPTECH_DASHBOARD_URL",
@@ -20,7 +20,7 @@ for attempt in range(1, 41):
     try:
         with urllib.request.urlopen(URL, timeout=20) as response:
             html = response.read().decode("utf-8", "replace")
-            if response.status == 200 and "presence-kpi-title" in html:
+            if response.status == 200 and 'id="presence-kpi-title"' in html:
                 break
     except Exception as exc:
         print("Waiting for dashboard publication:", str(exc))
@@ -41,13 +41,18 @@ try:
     driver.set_page_load_timeout(60)
     driver.get(URL)
     wait = WebDriverWait(driver, 30)
-    wait.until(EC.presence_of_element_located((By.ID, "presence-kpi-title")))
-
+    title = wait.until(EC.presence_of_element_located((By.ID, "presence-kpi-title")))
     panel = driver.find_element(By.CSS_SELECTOR, ".presence-kpi-panel")
-    panel_text = driver.execute_script("return document.querySelector('.presence-kpi-panel').textContent")
+    panel_text = driver.execute_script(
+        "return document.querySelector('.presence-kpi-panel').textContent"
+    )
+
+    assert "75% TARGET SCORE" in title.text, "KPI target heading is missing"
     assert "Automatic pass/fail checks" in panel_text, "Automatic evaluator controls are missing"
-    assert driver.find_element(By.ID, "presence-kpi-workspace").get_attribute("hidden") is not None, "KPI workspace should start locked"
-    assert "Run automatic check" in panel_text, "Automatic check button is missing"
+    workspace = driver.find_element(By.ID, "presence-kpi-workspace")
+    assert workspace.get_attribute("hidden") is not None, "KPI workspace should start locked"
+    run_button = driver.find_element(By.ID, "presence-editorial-generate")
+    assert "RUN PASS / FAIL" in run_button.text, "Automatic evaluator action is missing"
     assert "review queue" not in panel_text.lower(), "KPI still exposes a reviewer queue"
     assert "Submit evidence for human review" not in panel_text, "Manual reviewer submission remains visible"
     assert not driver.find_elements(By.ID, "presence-kpi-evidence-form"), "Manual evidence form remains visible"
@@ -63,8 +68,8 @@ try:
     assert not errors, "KPI JavaScript browser errors: " + " | ".join(errors)
 
     print("PASS: deployed CampTech dashboard loaded in Chromium")
-    print("PASS: automatic pass/fail UI is visible")
-    print("PASS: no KPI human reviewer or manual evidence controls")
+    print("PASS: KPI target heading and automatic pass/fail action are visible")
+    print("PASS: KPI workspace starts locked and has no human-review controls")
     print("PASS: presence-kpi.js loaded without browser errors")
     print("Dashboard:", driver.current_url)
 except Exception as exc:
