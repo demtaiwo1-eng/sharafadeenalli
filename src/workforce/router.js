@@ -165,7 +165,7 @@ function createWorkforceRouter({express,pool,bootstrapToken,mfaEncryptionKey=pro
   router.post("/mfa/enable",async(req,res,next)=>{
     if(!validMfaKey)return res.status(503).json({error:"mfa_encryption_key_missing"});
     const code=String(req.body?.code||"").trim();
-    if(!/^\\d{6}$/.test(code))return res.status(400).json({error:"six_digit_authenticator_code_required"});
+    if(!/^\d{6}$/.test(code))return res.status(400).json({error:"six_digit_authenticator_code_required"});
     try{
       const result=await pool.query("SELECT mfa_pending_secret_encrypted,mfa_pending_expires_at,mfa_enabled FROM workforce_users WHERE id=$1 AND is_active=TRUE",[req.workforceUser.id]);
       const row=result.rows[0];
