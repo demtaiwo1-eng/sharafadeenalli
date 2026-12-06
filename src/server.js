@@ -15,6 +15,7 @@ const { createPresenceRouter } = require("./analytics/presence-kpi");
 const { createPresenceEvidenceBridgeRouter } = require("./analytics/presence-evidence-bridge");
 const { buildGeographyCoverage } = require("./monitoring/geography");
 const { createMonitoringUrlRouter } = require("./monitoring/url-submissions");
+const { createWorkforceRouter } = require("./workforce/router");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -79,6 +80,9 @@ function adminRequired(req, res, next) {
 app.use("/v1/admin/editorial", adminRequired, createEditorialRouter({ express, pool }));
 app.use("/v1/admin/presence", adminRequired, createPresenceRouter({ express, pool }));
 app.use("/v1/admin/presence", adminRequired, createPresenceEvidenceBridgeRouter({ express, pool }));
+app.use("/v1/workforce/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false }));
+app.use("/v1/workforce/bootstrap", rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false }));
+app.use("/v1/workforce", dbRequired, createWorkforceRouter({ express, pool, bootstrapToken: adminToken }));
 function validUrl(value) {
   try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol); } catch { return false; }
 }
