@@ -52,4 +52,5 @@ test("rejects unrelated posts and weak first-name-only matches from the monitori
   assert.equal(matchMonitoringScope("Sharfadeen speaks in Lagos").matched,false);
   assert.equal(matchMonitoringScope("A footballer named Ali scores in Lagos").matched,false);
   assert.equal(matchMonitoringScope("Ogun State policy announcement").matched,false);
+  assert.equal(matchMonitoringScope("#Alli roadworks on Lagos-Ibadan Expressway").matched,false);
 });
