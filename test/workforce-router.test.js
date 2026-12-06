@@ -251,7 +251,7 @@ test("MFA setup issues an encrypted pending secret and enable returns one-time r
   await setup.handlers[0]({workforceUser:{id:5,email:"owner@example.com"}},setupRes,error=>{throw error;});
   assert.equal(setupRes.statusCode,200);
   assert.ok(setupRes.body.secret);
-  assert.match(setupRes.body.otpauthUri,/otpauth://totp/);
+  assert.ok(setupRes.body.otpauthUri.includes("otpauth://totp/"));
   assert.notEqual(pendingEncrypted,setupRes.body.secret);
   const enable=express.routes.find(item=>item.method==="POST"&&item.path==="/mfa/enable");
   const enableRes=response();
