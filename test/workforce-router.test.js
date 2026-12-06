@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createWorkforceRouter, hashPassword, verifyPassword, hashToken, normaliseEmail } = require("../src/workforce/router");
+const { base32Encode, totp, encryptSecret, hashRecoveryCode } = require("../src/workforce/mfa");
+const crypto = require("node:crypto");
 
 function mockExpress() {
   const routes=[];
@@ -35,7 +37,7 @@ test("workforce router exposes login, bootstrap, assignment and review endpoints
   const express=mockExpress();
   createWorkforceRouter({express,pool:{},bootstrapToken:"bootstrap-secret"});
   const paths=express.routes.map(route=>route.method+" "+route.path);
-  for(const expected of ["GET /status","POST /bootstrap","POST /login","GET /me","POST /change-password","GET /overview","GET /agents","GET /assignments","POST /assignments","POST /assignments/:id/reports","POST /assignments/:id/reviews","GET /audit"]) {
+  for(const expected of ["GET /status","POST /bootstrap","POST /login","GET /mfa/status","POST /mfa/setup","POST /mfa/enable","GET /me","POST /change-password","GET /overview","GET /agents","GET /assignments","POST /assignments","POST /assignments/:id/reports","POST /assignments/:id/reviews","GET /audit"]) {
     assert.ok(paths.includes(expected),expected);
   }
 });
@@ -88,9 +90,9 @@ test("login returns an opaque token and stores only its hash",async()=>{
   const express=mockExpress();
   const passwordHash=await hashPassword("A-secure-login-password-2026!");
   let storedSession=null;
-  const user={id:7,email:"team@example.com",display_name:"Team Member",role:"specialist",password_hash:passwordHash};
+  const user={id:7,email:"team@example.com",display_name:"Team Member",role:"specialist",password_hash:passwordHash,mfa_enabled:false};
   const pool={async query(sql,params=[]) {
-    if(sql.includes("SELECT id,email,display_name,role,password_hash FROM workforce_users"))return {rows:[user],rowCount:1};
+    if(sql.includes("SELECT id,email,display_name,role,password_hash,mfa_enabled"))return {rows:[user],rowCount:1};
     if(sql.includes("INSERT INTO workforce_sessions")){storedSession=params;return {rows:[],rowCount:1};}
     return {rows:[],rowCount:1};
   }};
@@ -206,4 +208,83 @@ test("valid field reports are persisted and attributed to the signed-in user",as
   assert.equal(res.body.item.submittedBy,"Field Specialist");
   assert.equal(statements.some(sql=>sql.includes("INSERT INTO workforce_field_reports")),true);
   assert.equal(statements.some(sql=>sql.includes("INSERT INTO workforce_audit_events")),true);
+});
+
+
+test("un-enrolled workforce sessions can only access MFA setup and logout",async()=>{
+  const express=mockExpress();
+  const token="un-enrolled-session";
+  const row={token_hash:hashToken(token),user_id:4,email:"owner@example.com",display_name:"Owner",role:"owner",mfa_enabled:false};
+  const pool={async query(sql){
+    if(sql.includes("SELECT s.token_hash"))return {rows:[row],rowCount:1};
+    return {rows:[],rowCount:1};
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused"});
+  const middleware=express.routes.find(item=>item.method==="USE").handlers[0];
+  const blocked=response();
+  middleware({get:()=>"Bearer "+token,path:"/overview"},blocked,()=>{});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(blocked.statusCode,403);
+  assert.equal(blocked.body.error,"mfa_enrollment_required");
+  const allowed=response();
+  let nextCalled=false;
+  middleware({get:()=>"Bearer "+token,path:"/mfa/setup"},allowed,()=>{nextCalled=true;});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(nextCalled,true);
+  assert.equal(allowed.statusCode,200);
+});
+
+test("MFA setup issues an encrypted pending secret and enable returns one-time recovery codes",async()=>{
+  const express=mockExpress();
+  const key=crypto.randomBytes(32);
+  let pendingEncrypted=null,enabled=false,storedRecoveryHashes=[];
+  const pool={async query(sql,params=[]){
+    if(sql.includes("SELECT mfa_enabled FROM workforce_users"))return {rows:[{mfa_enabled:enabled}],rowCount:1};
+    if(sql.includes("UPDATE workforce_users SET mfa_pending_secret_encrypted=")){pendingEncrypted=params[1];return {rows:[],rowCount:1};}
+    if(sql.includes("SELECT mfa_pending_secret_encrypted"))return {rows:[{mfa_pending_secret_encrypted:pendingEncrypted,mfa_pending_expires_at:new Date(Date.now()+60000).toISOString(),mfa_enabled:enabled}],rowCount:1};
+    if(sql.includes("UPDATE workforce_users SET mfa_enabled=TRUE")){enabled=true;storedRecoveryHashes=params[1];return {rows:[],rowCount:1};}
+    return {rows:[],rowCount:1};
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused",mfaEncryptionKey:key});
+  const setup=express.routes.find(item=>item.method==="POST"&&item.path==="/mfa/setup");
+  const setupRes=response();
+  await setup.handlers[0]({workforceUser:{id:5,email:"owner@example.com"}},setupRes,error=>{throw error;});
+  assert.equal(setupRes.statusCode,200);
+  assert.ok(setupRes.body.secret);
+  assert.match(setupRes.body.otpauthUri,/otpauth://totp/);
+  assert.notEqual(pendingEncrypted,setupRes.body.secret);
+  const enable=express.routes.find(item=>item.method==="POST"&&item.path==="/mfa/enable");
+  const enableRes=response();
+  await enable.handlers[0]({workforceUser:{id:5,email:"owner@example.com"},body:{code:totp(setupRes.body.secret,Date.now())}},enableRes,error=>{throw error;});
+  assert.equal(enableRes.statusCode,200);
+  assert.equal(enabled,true);
+  assert.equal(enableRes.body.recoveryCodes.length,10);
+  assert.equal(storedRecoveryHashes.length,10);
+  assert.equal(storedRecoveryHashes[0],hashRecoveryCode(enableRes.body.recoveryCodes[0]));
+});
+
+test("login requires a valid authenticator code for MFA-enabled users",async()=>{
+  const express=mockExpress();
+  const key=crypto.randomBytes(32);
+  const passwordHash=await hashPassword("A-secure-mfa-login-password-2026!");
+  const secret=base32Encode(crypto.randomBytes(20));
+  const user={id:17,email:"mfa@example.com",display_name:"MFA Owner",role:"owner",password_hash:passwordHash,
+    mfa_enabled:true,mfa_secret_encrypted:encryptSecret(secret,key),mfa_recovery_code_hashes:[]};
+  let sessionInsert=null;
+  const pool={async query(sql,params=[]){
+    if(sql.includes("SELECT id,email,display_name,role,password_hash,mfa_enabled"))return {rows:[user],rowCount:1};
+    if(sql.includes("INSERT INTO workforce_sessions")){sessionInsert=params;return {rows:[],rowCount:1};}
+    return {rows:[],rowCount:1};
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused",mfaEncryptionKey:key});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/login");
+  const missing=response();
+  await route.handlers[0]({body:{email:user.email,password:"A-secure-mfa-login-password-2026!"}},missing,error=>{throw error;});
+  assert.equal(missing.statusCode,401);
+  assert.equal(missing.body.error,"mfa_code_required");
+  const valid=response();
+  await route.handlers[0]({body:{email:user.email,password:"A-secure-mfa-login-password-2026!",mfaCode:totp(secret,Date.now())}},valid,error=>{throw error;});
+  assert.equal(valid.statusCode,200);
+  assert.equal(valid.body.user.mfaEnabled,true);
+  assert.ok(sessionInsert);
 });
