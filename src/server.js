@@ -589,16 +589,41 @@ app.get("/v1/monitoring/scope", (req, res) => {
 async function loadIntegrationRuntimeStatus() {
   if (!pool) return {};
   const [runsResult, oauthResult] = await Promise.all([
-    pool.query("SELECT DISTINCT ON (platform) platform,status,started_at,posts_seen,replies_seen,errors_count FROM collection_runs ORDER BY platform,started_at DESC").catch(() => ({ rows: [] })),
+    pool.query("SELECT DISTINCT ON (platform) platform,status,started_at,posts_seen,replies_seen,errors_count,error_class,coverage_note FROM collection_runs ORDER BY platform,started_at DESC").catch(() => ({ rows: [] })),
     pool.query("SELECT provider,(access_token_ciphertext IS NOT NULL AND access_token_ciphertext<>'') AS access_token_present,(refresh_token_ciphertext IS NOT NULL AND refresh_token_ciphertext<>'') AS refresh_token_present,expires_at FROM oauth_connections").catch(() => ({ rows: [] }))
   ]);
-  const collectionRuns = Object.fromEntries((runsResult.rows || []).map(row => [row.platform, {
-    status: row.status,
-    startedAt: row.started_at,
-    postsSeen: Number(row.posts_seen || 0),
-    repliesSeen: Number(row.replies_seen || 0),
-    errorsCount: Number(row.errors_count || 0)
-  }]));
+  const collectionRuns = Object.fromEntries((runsResult.rows || []).map(row => {
+    const rawNote=String(row.coverage_note||"");
+    let diagnostics={};
+    try { diagnostics=JSON.parse(rawNote).diagnostics||{}; } catch {}
+    let coverageSummary="";
+    if(row.platform==="facebook"&&diagnostics.apiPostsReturned!==undefined){
+      coverageSummary=String(diagnostics.apiPostsReturned)+" Page posts returned; "+String(diagnostics.postsMatchingOyo||0)+" matched the Oyo scope; "+String(diagnostics.postsCollected||0)+" saved.";
+    }else if(row.platform==="instagram"&&diagnostics.mediaReturned!==undefined){
+      coverageSummary=String(diagnostics.mediaReturned)+" media items returned; "+String(diagnostics.mediaMatchingOyo||0)+" matched the Oyo scope.";
+      if(Array.isArray(diagnostics.missingCommentPermissions)&&diagnostics.missingCommentPermissions.length)coverageSummary+=" Missing permission: "+diagnostics.missingCommentPermissions.join(", ")+".";
+    }else if(row.platform==="youtube"&&diagnostics.tokenAvailable===false){
+      coverageSummary="YouTube OAuth token unavailable; reconnect Google or configure YOUTUBE_API_KEY.";
+    }else if(row.platform==="reddit"&&rawNote.includes("Connect Reddit")){
+      coverageSummary="Reddit OAuth credentials are not configured.";
+    }else if(row.platform==="x"&&rawNote.includes("Connect X")){
+      coverageSummary="X read access is not configured; the required search entitlement may be paid.";
+    }else if(row.platform==="gdelt"){
+      coverageSummary=rawNote.includes("429")?"GDELT rate-limited this request; a later scheduled run will retry.":rawNote.toLowerCase().includes("fetch failed")?"GDELT network request failed; no articles were collected on this run.":rawNote.slice(0,240);
+    }else if(row.platform==="mastodon"&&Number(row.posts_seen||0)===0){
+      coverageSummary="The public tag timeline was checked; no posts matched the Oyo relevance filter on this run.";
+    }else if(row.platform==="news_rss"){
+      coverageSummary="RSS/Atom feeds collected "+String(Number(row.posts_seen||0))+" records on this run.";
+    }
+    return [row.platform,{
+      status:row.status,
+      startedAt:row.started_at,
+      postsSeen:Number(row.posts_seen||0),
+      repliesSeen:Number(row.replies_seen||0),
+      errorsCount:Number(row.errors_count||0),
+      coverageSummary
+    }];
+  }));
   const oauthConnections = Object.fromEntries((oauthResult.rows || []).map(row => [row.provider, {
     accessTokenPresent: Boolean(row.access_token_present),
     refreshTokenPresent: Boolean(row.refresh_token_present),
