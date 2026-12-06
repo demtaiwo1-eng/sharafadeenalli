@@ -94,3 +94,12 @@ test("integration catalogue reflects persisted OAuth and live collector evidence
   assert.equal(byId.reddit.connectionStatus,"not_configured");
   assert.equal(JSON.stringify(byId).includes("app-secret"),false);
 });
+
+
+test("partial public-source collection remains visibly connected",()=>{
+  const mastodon=getIntegrationCatalog({},{
+    collectionRuns:{mastodon:{status:"partial",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:2,repliesSeen:0,errorsCount:1}}
+  }).find(item=>item.id==="mastodon");
+  assert.equal(mastodon.connectionStatus,"public_access_partial");
+  assert.equal(mastodon.connected,true);
+});
