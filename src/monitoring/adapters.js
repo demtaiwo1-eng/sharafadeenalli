@@ -475,8 +475,8 @@ async function instagram(oauthAccessToken, credentials={}) {
 
 
 async function mastodon(oauthAccessToken) {
-  const instance=String(process.env.MASTODON_INSTANCE_URL || "").replace(/\/$/,"");
-  if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
+  const configuredInstance=String(process.env.MASTODON_INSTANCE_URL || "").trim();
+  const instance=String(configuredInstance || "https://mastodon.social").replace(/\/$/,"");
   const token=oauthAccessToken||process.env.MASTODON_ACCESS_TOKEN;
   const headers=token ? { Authorization:"Bearer "+token } : {};
   const batches=await Promise.all(MASTODON_TAGS.map(async tag=>{
@@ -488,7 +488,7 @@ async function mastodon(oauthAccessToken) {
     const text=cleanHtml(post.content);
     if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",authorId:post.account?.id||null,publishedAt:post.created_at,replies:[]});
   }
-  return {configured:true,posts:[...unique.values()],note:"Public hashtag timelines for generated first-name and combined-name variants on the configured Mastodon instance. Results are deduplicated; coverage depends on that instance."};
+  return {configured:true,posts:[...unique.values()],sourceInstance:instance,note:(configuredInstance?"Public hashtag timelines on the configured Mastodon instance.":"No Mastodon instance was configured, so public hashtag timelines are read from mastodon.social by default.")+" Results are deduplicated; coverage is limited to that instance, not the whole Fediverse."};
 }
 
 async function rss() {
