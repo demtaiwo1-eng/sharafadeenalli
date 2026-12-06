@@ -630,14 +630,6 @@ app.get("/v1/admin/integrations/status", adminRequired, async (req, res, next) =
   } catch (error) { next(error); }
 });
 
-  res.set("Cache-Control", "no-store");
-  res.json({
-    generatedAt: new Date().toISOString(),
-    note: "Configured means required environment variables exist; it does not mean credentials have been validated or that the platform has granted access.",
-    integrations: getIntegrationCatalog()
-  });
-});
-
 app.get("/health", async (req, res) => {
   if (!pool) return res.status(503).json({ status: "degraded", database: "not_configured" });
   try { await pool.query("SELECT 1"); res.json({ status: "ok", database: "connected" }); }
