@@ -455,7 +455,7 @@ test("Mastodon scans Oyo and candidate hashtags and excludes unrelated Alli post
   global.fetch=async input=>{
     const url=new URL(String(input));
     const tag=url.pathname.split("/").pop();
-    const data=tag==="oyo"?[status("m-oyo","#Oyo community service update")]
+    const data=tag==="oyo"?[status("m-oyo","#Oyo #Ibadan community service update")]
       :tag==="sarafadeen"?[status("m-candidate","#Sarafadeen public statement")]
       :tag==="alli"?[status("m-noise","#Alli fashion trends"),status("m-alli-oyo","#Alli #Oyo public discussion")]
       :[];
@@ -496,7 +496,7 @@ test("Bluesky uses unauthenticated public AppView search for Oyo and candidate h
     requestedUrl=String(input);
     requestedHeaders=options.headers||{};
     return new Response(JSON.stringify({posts:[
-      {uri:"at://did:plc:abc/app.bsky.feed.post/oyo1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:abc",handle:"oyo.example"},record:{text:"Community update #oyo",createdAt:"2026-12-07T01:00:00Z"}},
+      {uri:"at://did:plc:abc/app.bsky.feed.post/oyo1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:abc",handle:"oyo.example"},record:{text:"Community update #oyo #ibadan",createdAt:"2026-12-07T01:00:00Z"}},
       {uri:"at://did:plc:abc/app.bsky.feed.post/noise1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:abc",handle:"noise.example"},record:{text:"#alli fashion trend",createdAt:"2026-12-07T01:00:00Z"}},
       {uri:"at://did:plc:def/app.bsky.feed.post/candidate1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:def",handle:"candidate.example"},record:{text:"Public update #sarafadeen",createdAt:"2026-12-07T01:00:00Z"}}
     ]}),{status:200,headers:{"content-type":"application/json"}});
