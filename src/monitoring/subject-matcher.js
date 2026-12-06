@@ -103,7 +103,7 @@ function matchOyoPublicDiscourse(text, context = "") {
 }
 function matchMonitoringScope(text, context = "") {
   const subject=matchSubject(text,context);
-  if(subject.matched&&subject.confidence>=0.74)return {...subject,scopeType:"candidate"};
+  if(subject.matched&&subject.confidence>=0.78)return {...subject,scopeType:"candidate"};
   const oyo=matchOyoPublicDiscourse(text,context);
   if(oyo.matched)return oyo;
   return {matched:false,confidence:0,matchType:"no_relevant_scope",scopeType:null};
