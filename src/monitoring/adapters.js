@@ -584,7 +584,7 @@ const BLUESKY_SEARCH_TERMS = [
 async function bluesky() {
   // Public AppView search supports unauthenticated reads; do not require an account password.
   const query=BLUESKY_SEARCH_TERMS[blueskySearchTurn++ % BLUESKY_SEARCH_TERMS.length];
-  const url="https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
+  const url="https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
     encodeURIComponent(query)+"&sort=latest&limit=100";
   const data=await fetchJson(url,{headers:{Accept:"application/json","User-Agent":"CampTechOyoMonitor/1.0"},timeoutMs:12000});
   const posts=[];
