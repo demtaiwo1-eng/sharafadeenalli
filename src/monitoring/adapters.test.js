@@ -464,3 +464,68 @@ test("Mastodon scans Oyo and candidate hashtags and excludes unrelated Alli post
   const result=await runAdapter("mastodon");
   assert.deepEqual(result.posts.map(post=>post.id).sort(),["m-alli-oyo","m-candidate","m-oyo"]);
 });
+
+
+test("GDELT accepts JSON payloads even when the provider labels them text/plain",async(t)=>{
+  const originalFetch=global.fetch;
+  t.after(()=>{global.fetch=originalFetch;});
+  global.fetch=async input=>{
+    const url=new URL(String(input));
+    assert.equal(url.hostname,"api.gdeltproject.org");
+    assert.equal(url.searchParams.get("maxrecords"),"75");
+    assert.equal(url.searchParams.get("timespan"),"7d");
+    return new Response(JSON.stringify({articles:[{
+      url:"https://news.example/oyo-update",
+      title:"Oyo State public health update",
+      seendate:"20261207T010000Z",
+      domain:"news.example"
+    }]}),{status:200,headers:{"content-type":"text/plain"}});
+  };
+  const result=await runAdapter("gdelt");
+  assert.equal(result.configured,true);
+  assert.equal(result.posts.length,1);
+  assert.equal(result.posts[0].url,"https://news.example/oyo-update");
+});
+
+test("Bluesky uses unauthenticated public AppView search for Oyo and candidate hashtags",async(t)=>{
+  const originalFetch=global.fetch;
+  t.after(()=>{global.fetch=originalFetch;});
+  let requestedUrl="";
+  let requestedHeaders={};
+  global.fetch=async(input,options={})=>{
+    requestedUrl=String(input);
+    requestedHeaders=options.headers||{};
+    return new Response(JSON.stringify({posts:[
+      {uri:"at://did:plc:abc/app.bsky.feed.post/oyo1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:abc",handle:"oyo.example"},record:{text:"Community update #oyo",createdAt:"2026-12-07T01:00:00Z"}},
+      {uri:"at://did:plc:abc/app.bsky.feed.post/noise1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:abc",handle:"noise.example"},record:{text:"#alli fashion trend",createdAt:"2026-12-07T01:00:00Z"}},
+      {uri:"at://did:plc:def/app.bsky.feed.post/candidate1",indexedAt:"2026-12-07T01:00:00Z",author:{did:"did:plc:def",handle:"candidate.example"},record:{text:"Public update #sarafadeen",createdAt:"2026-12-07T01:00:00Z"}}
+    ]}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  const result=await runAdapter("bluesky");
+  assert.match(requestedUrl,/public\.api\.bsky\.app/);
+  assert.equal(requestedHeaders.Authorization,undefined);
+  assert.deepEqual(result.posts.map(post=>post.id).sort(),[
+    "at://did:plc:abc/app.bsky.feed.post/oyo1",
+    "at://did:plc:def/app.bsky.feed.post/candidate1"
+  ]);
+});
+
+test("Mastodon defaults to public mastodon.social hashtag timelines",async(t)=>{
+  const originalFetch=global.fetch;
+  const originalInstance=process.env.MASTODON_INSTANCE_URL;
+  t.after(()=>{
+    global.fetch=originalFetch;
+    if(originalInstance===undefined)delete process.env.MASTODON_INSTANCE_URL;
+    else process.env.MASTODON_INSTANCE_URL=originalInstance;
+  });
+  delete process.env.MASTODON_INSTANCE_URL;
+  let requestedHost="";
+  global.fetch=async input=>{
+    requestedHost=new URL(String(input)).hostname;
+    return new Response(JSON.stringify([]),{status:200,headers:{"content-type":"application/json"}});
+  };
+  const result=await runAdapter("mastodon");
+  assert.equal(requestedHost,"mastodon.social");
+  assert.equal(result.configured,true);
+  assert.match(result.note,/mastodon\.social by default/);
+});
