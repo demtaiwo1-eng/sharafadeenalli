@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
+const { base32Encode, verifyTotp, encryptSecret, decryptSecret, hashRecoveryCode, generateRecoveryCodes } = require("./mfa");
 const SESSION_HOURS = 8;
 const PASSWORD_MIN = 12;
 const ROLES = new Set(["owner","admin","director","specialist","reviewer","viewer"]);
@@ -29,15 +30,17 @@ async function verifyPassword(password,encoded) {
   } catch { return false; }
 }
 function hashToken(token) { return crypto.createHash("sha256").update(String(token)).digest("hex"); }
-function publicUser(row) { return {id:Number(row.id),email:row.email,displayName:row.display_name,role:row.role}; }
+function publicUser(row) { return {id:Number(row.id),email:row.email,displayName:row.display_name,role:row.role,mfaEnabled:Boolean(row.mfa_enabled)}; }
 function validatePassword(value) { return typeof value==="string"&&value.length>=PASSWORD_MIN&&value.length<=200; }
 function validEvidence(value) {
   if(!Array.isArray(value)||value.length>20)return false;
   return value.every(item=>typeof item==="string"&&item.length<=2048&&/^https?:\/\//i.test(item));
 }
 
-function createWorkforceRouter({express,pool,bootstrapToken}) {
+function createWorkforceRouter({express,pool,bootstrapToken,mfaEncryptionKey=process.env.WORKFORCE_MFA_ENCRYPTION_KEY}) {
   const router=express.Router();
+  const mfaKey=Buffer.isBuffer(mfaEncryptionKey)?mfaEncryptionKey:Buffer.from(String(mfaEncryptionKey||""),"base64");
+  const validMfaKey=mfaKey.length===32?mfaKey:null;
   async function audit(actor,action,type,id,details={}) {
     await pool.query("INSERT INTO workforce_audit_events(actor_user_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5::jsonb)",
       [actor||null,action,type,id==null?null:String(id),JSON.stringify(details)]);
@@ -52,14 +55,16 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
   function authRequired(req,res,next) {
     const token=(req.get("authorization")||"").replace(/^Bearer\s+/i,"").trim();
     if(!token||token.length>256)return res.status(401).json({error:"workforce_unauthorized"});
-    pool.query(`SELECT s.token_hash,s.user_id,s.expires_at,u.email,u.display_name,u.role,u.is_active
+    pool.query(`SELECT s.token_hash,s.user_id,s.expires_at,u.email,u.display_name,u.role,u.is_active,u.mfa_enabled
       FROM workforce_sessions s JOIN workforce_users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.is_active=TRUE`,[hashToken(token)])
       .then(result=>{
         if(!result.rowCount)return res.status(401).json({error:"workforce_session_expired"});
         const row=result.rows[0];
-        req.workforceUser={id:Number(row.user_id),email:row.email,displayName:row.display_name,role:row.role};
+        req.workforceUser={id:Number(row.user_id),email:row.email,displayName:row.display_name,role:row.role,mfaEnabled:Boolean(row.mfa_enabled)};
         req.workforceTokenHash=row.token_hash;
+        const mfaSetupAllowed=["/mfa/status","/mfa/setup","/mfa/enable","/logout"].some(path=>String(req.path||"").endsWith(path));
+        if(!row.mfa_enabled&&!mfaSetupAllowed)return res.status(403).json({error:"mfa_enrollment_required"});
         void pool.query("UPDATE workforce_sessions SET last_seen_at=NOW() WHERE token_hash=$1",[row.token_hash]).catch(()=>{});
         next();
       }).catch(next);
@@ -110,16 +115,75 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
     const email=normaliseEmail(req.body?.email),password=req.body?.password;
     if(!email||typeof password!=="string"||password.length>200)return res.status(400).json({error:"email_and_password_required"});
     try {
-      const result=await pool.query("SELECT id,email,display_name,role,password_hash FROM workforce_users WHERE email=$1 AND is_active=TRUE LIMIT 1",[email]);
+      const result=await pool.query("SELECT id,email,display_name,role,password_hash,mfa_enabled,mfa_secret_encrypted,mfa_recovery_code_hashes FROM workforce_users WHERE email=$1 AND is_active=TRUE LIMIT 1",[email]);
       const user=result.rows[0];
       if(!user||!await verifyPassword(password,user.password_hash))return res.status(401).json({error:"invalid_credentials"});
+      if(user.mfa_enabled){
+        const supplied=String(req.body?.mfaCode||"").trim();
+        if(!supplied)return res.status(401).json({error:"mfa_code_required"});
+        if(!validMfaKey||!user.mfa_secret_encrypted)return res.status(503).json({error:"mfa_verification_unavailable"});
+        let valid=false;
+        try{valid=verifyTotp(decryptSecret(user.mfa_secret_encrypted,validMfaKey),supplied);}
+        catch{return res.status(503).json({error:"mfa_verification_unavailable"});}
+        if(!valid){
+          const recoveryHash=hashRecoveryCode(supplied);
+          const recoveryHashes=Array.isArray(user.mfa_recovery_code_hashes)?user.mfa_recovery_code_hashes:[];
+          if(!recoveryHashes.includes(recoveryHash))return res.status(401).json({error:"mfa_invalid_code"});
+          await pool.query("UPDATE workforce_users SET mfa_recovery_code_hashes=array_remove(mfa_recovery_code_hashes,$2),updated_at=NOW() WHERE id=$1",[user.id,recoveryHash]);
+          await audit(user.id,"mfa_recovery_code_used","user",user.id,{remainingRecoveryCodes:recoveryHashes.length-1});
+        }
+      }
       await pool.query("UPDATE workforce_users SET last_login_at=NOW(),updated_at=NOW() WHERE id=$1",[user.id]);
-      await audit(user.id,"login","session",null,{});
+      await audit(user.id,"login","session",null,{mfaEnabled:Boolean(user.mfa_enabled)});
       await issueSession(user,res);
     } catch(error){next(error);}
   });
 
   router.use(authRequired);
+  router.get("/mfa/status",async(req,res,next)=>{
+    try{
+      const result=await pool.query("SELECT mfa_enabled,cardinality(mfa_recovery_code_hashes) AS recovery_count FROM workforce_users WHERE id=$1",[req.workforceUser.id]);
+      res.set("Cache-Control","no-store").json({enabled:Boolean(result.rows[0]?.mfa_enabled),recoveryCodesRemaining:Number(result.rows[0]?.recovery_count||0)});
+    }catch(error){next(error);}
+  });
+  router.post("/mfa/setup",async(req,res,next)=>{
+    if(!validMfaKey)return res.status(503).json({error:"mfa_encryption_key_missing"});
+    try{
+      const current=await pool.query("SELECT mfa_enabled FROM workforce_users WHERE id=$1 AND is_active=TRUE",[req.workforceUser.id]);
+      if(!current.rowCount)return res.status(404).json({error:"workforce_user_not_found"});
+      if(current.rows[0].mfa_enabled)return res.status(409).json({error:"mfa_already_enabled"});
+      const secret=base32Encode(crypto.randomBytes(20));
+      const encrypted=encryptSecret(secret,validMfaKey);
+      await pool.query("UPDATE workforce_users SET mfa_pending_secret_encrypted=$2,mfa_pending_expires_at=NOW()+INTERVAL '15 minutes',updated_at=NOW() WHERE id=$1",[req.workforceUser.id,encrypted]);
+      await audit(req.workforceUser.id,"mfa_enrollment_started","user",req.workforceUser.id,{expiresInMinutes:15});
+      const label=encodeURIComponent("CampTech Oyo:"+req.workforceUser.email);
+      const issuer=encodeURIComponent("CampTech Oyo");
+      const otpauthUri="otpauth://totp/"+label+"?secret="+secret+"&issuer="+issuer+"&algorithm=SHA1&digits=6&period=30";
+      res.set("Cache-Control","no-store").json({secret,otpauthUri,expiresInMinutes:15});
+    }catch(error){next(error);}
+  });
+  router.post("/mfa/enable",async(req,res,next)=>{
+    if(!validMfaKey)return res.status(503).json({error:"mfa_encryption_key_missing"});
+    const code=String(req.body?.code||"").trim();
+    if(!/^\\d{6}$/.test(code))return res.status(400).json({error:"six_digit_authenticator_code_required"});
+    try{
+      const result=await pool.query("SELECT mfa_pending_secret_encrypted,mfa_pending_expires_at,mfa_enabled FROM workforce_users WHERE id=$1 AND is_active=TRUE",[req.workforceUser.id]);
+      const row=result.rows[0];
+      if(!row)return res.status(404).json({error:"workforce_user_not_found"});
+      if(row.mfa_enabled)return res.status(409).json({error:"mfa_already_enabled"});
+      if(!row.mfa_pending_secret_encrypted||!row.mfa_pending_expires_at||new Date(row.mfa_pending_expires_at).getTime()<=Date.now()){
+        await pool.query("UPDATE workforce_users SET mfa_pending_secret_encrypted=NULL,mfa_pending_expires_at=NULL WHERE id=$1",[req.workforceUser.id]);
+        return res.status(410).json({error:"mfa_setup_expired_restart_setup"});
+      }
+      const secret=decryptSecret(row.mfa_pending_secret_encrypted,validMfaKey);
+      if(!verifyTotp(secret,code))return res.status(401).json({error:"mfa_invalid_code"});
+      const recoveryCodes=generateRecoveryCodes(10);
+      const recoveryHashes=recoveryCodes.map(hashRecoveryCode);
+      await pool.query("UPDATE workforce_users SET mfa_enabled=TRUE,mfa_secret_encrypted=mfa_pending_secret_encrypted,mfa_pending_secret_encrypted=NULL,mfa_pending_expires_at=NULL,mfa_recovery_code_hashes=$2::text[],mfa_enabled_at=NOW(),updated_at=NOW() WHERE id=$1",[req.workforceUser.id,recoveryHashes]);
+      await audit(req.workforceUser.id,"mfa_enabled","user",req.workforceUser.id,{recoveryCodesIssued:recoveryCodes.length});
+      res.set("Cache-Control","no-store").json({enabled:true,recoveryCodes});
+    }catch(error){next(error);}
+  });
   router.get("/me",(req,res)=>res.json({user:req.workforceUser}));
   router.post("/change-password",async(req,res,next)=>{
     const currentPassword=req.body?.currentPassword,newPassword=req.body?.newPassword;
