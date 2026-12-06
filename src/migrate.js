@@ -22,7 +22,7 @@ const pool = new Pool({
     }
 
     // Both migrations are additive/idempotent; the existing production records are preserved.
-    for (const version of ["008_auditable_presence_kpi.sql", "009_automatic_presence_kpi.sql", "010_monitoring_url_submissions.sql", "011_private_workforce_centre.sql"]) {
+    for (const version of ["008_auditable_presence_kpi.sql", "009_automatic_presence_kpi.sql", "010_monitoring_url_submissions.sql", "011_private_workforce_centre.sql", "012_persistent_field_reports.sql"]) {
       const migrationPath = path.join(__dirname, "..", "migrations", version);
       const migrationSql = fs.readFileSync(migrationPath, "utf8");
       await pool.query("BEGIN");
@@ -34,7 +34,7 @@ const pool = new Pool({
         throw error;
       }
     }
-    console.log("Automatic public presence KPI, monitoring URL submission and private workforce schemas are ready (migrations 008, 009, 010 and 011).");
+    console.log("Automatic public presence KPI, monitoring URL submission, private workforce and persistent field-report schemas are ready (migrations 008–012).");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
