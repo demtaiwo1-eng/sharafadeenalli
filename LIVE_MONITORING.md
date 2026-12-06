@@ -9,7 +9,7 @@ The API runs a lightweight Bluesky search adapter using the unauthenticated publ
 - Browser feed refresh: every five seconds while the dashboard is visible.
 - A 429 response activates exponential backoff, up to five minutes.
 
-The public Bluesky AppView supports unauthenticated public `app.bsky.feed.searchPosts` reads. Search coverage depends on what Bluesky indexes and returns; it is not a guarantee of all posts across the network. Mastodon public hashtag timelines use `mastodon.social` by default and can be redirected with `MASTODON_INSTANCE_URL`; results are limited to the selected instance. See the [official Bluesky API reference](https://docs.bsky.app/docs/api/app-bsky-feed-get-feed).
+The public Bluesky search API supports unauthenticated `app.bsky.feed.searchPosts` reads. Search coverage depends on what Bluesky indexes and returns; it is not a guarantee of all posts across the network. Mastodon public hashtag timelines use `mastodon.social` by default and can be redirected with `MASTODON_INSTANCE_URL`; results are limited to the selected instance. See the [official Bluesky API reference](https://docs.bsky.app/docs/api/app-bsky-feed-get-feed).
 
 ## Other platforms
 
