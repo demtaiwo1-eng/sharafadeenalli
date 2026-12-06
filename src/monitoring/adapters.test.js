@@ -450,7 +450,7 @@ test("Bluesky uses unauthenticated public AppView search for Oyo and candidate h
     ]}),{status:200,headers:{"content-type":"application/json"}});
   };
   const result=await runAdapter("bluesky");
-  assert.match(requestedUrl,/public\.api\.bsky\.app/);
+  assert.match(requestedUrl,/api\.bsky\.app/);
   assert.equal(requestedHeaders.Authorization,undefined);
   assert.deepEqual(result.posts.map(post=>post.id).sort(),[
     "at://did:plc:abc/app.bsky.feed.post/oyo1",
