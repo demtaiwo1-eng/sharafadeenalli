@@ -586,19 +586,54 @@ app.get("/v1/monitoring/scope", (req, res) => {
   res.json({ scope: MONITORING_SCOPE, generatedAt: new Date().toISOString() });
 });
 
-app.get("/v1/integrations/catalog", (req, res) => {
+async function loadIntegrationRuntimeStatus() {
+  if (!pool) return {};
+  const [runsResult, oauthResult] = await Promise.all([
+    pool.query("SELECT DISTINCT ON (platform) platform,status,started_at,posts_seen,replies_seen,errors_count FROM collection_runs ORDER BY platform,started_at DESC").catch(() => ({ rows: [] })),
+    pool.query("SELECT provider,(access_token_ciphertext IS NOT NULL AND access_token_ciphertext<>'') AS access_token_present,(refresh_token_ciphertext IS NOT NULL AND refresh_token_ciphertext<>'') AS refresh_token_present,expires_at FROM oauth_connections").catch(() => ({ rows: [] }))
+  ]);
+  const collectionRuns = Object.fromEntries((runsResult.rows || []).map(row => [row.platform, {
+    status: row.status,
+    startedAt: row.started_at,
+    postsSeen: Number(row.posts_seen || 0),
+    repliesSeen: Number(row.replies_seen || 0),
+    errorsCount: Number(row.errors_count || 0)
+  }]));
+  const oauthConnections = Object.fromEntries((oauthResult.rows || []).map(row => [row.provider, {
+    accessTokenPresent: Boolean(row.access_token_present),
+    refreshTokenPresent: Boolean(row.refresh_token_present),
+    expiresAt: row.expires_at || null
+  }]));
+  return { collectionRuns, oauthConnections, blueskyLiveSearch: fastPublicSearchLast };
+}
+
+app.get("/v1/integrations/catalog", async (req, res, next) => {
+  try {
+    const runtime = await loadIntegrationRuntimeStatus();
+    res.set("Cache-Control", "no-store");
+    res.json({
+      generatedAt: new Date().toISOString(),
+      note: "Connection status uses persisted OAuth token metadata and the latest provider collection result. Configured does not imply unrestricted platform access.",
+      integrations: getIntegrationCatalog(process.env, runtime)
+    });
+  } catch (error) { next(error); }
+});
+
+app.get("/v1/admin/integrations/status", adminRequired, async (req, res, next) => {
+  try {
+    const runtime = await loadIntegrationRuntimeStatus();
+    res.set("Cache-Control", "no-store");
+    res.json({
+      generatedAt: new Date().toISOString(),
+      integrations: getIntegrationCatalog(process.env, runtime)
+    });
+  } catch (error) { next(error); }
+});
+
   res.set("Cache-Control", "no-store");
   res.json({
     generatedAt: new Date().toISOString(),
     note: "Configured means required environment variables exist; it does not mean credentials have been validated or that the platform has granted access.",
-    integrations: getIntegrationCatalog()
-  });
-});
-
-app.get("/v1/admin/integrations/status", adminRequired, (req, res) => {
-  res.set("Cache-Control", "no-store");
-  res.json({
-    generatedAt: new Date().toISOString(),
     integrations: getIntegrationCatalog()
   });
 });
