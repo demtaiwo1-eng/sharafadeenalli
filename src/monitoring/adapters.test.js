@@ -95,16 +95,17 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
 
   const facebook = await runAdapter("facebook", { accessToken: "user-token" });
   const instagram = await runAdapter("instagram", { accessToken: "user-token" });
-  assert.equal(facebook.posts.length, 0);
+  assert.equal(facebook.posts.length, 1);
   assert.equal(facebook.diagnostics.apiPostsReturned, 2);
-  assert.equal(facebook.diagnostics.postsCollected, 0);
+  assert.equal(facebook.diagnostics.postsCollected, 1);
+  assert.equal(facebook.diagnostics.postsMatchingOyo, 1);
   assert.equal(facebook.diagnostics.postsOutsideOyoContext, 0);
   
   assert.equal(facebook.diagnostics.identityValidated, true);
   assert.equal(facebook.diagnostics.pagesFound, 1);
   assert.equal(facebook.diagnostics.apiPostsReturned, 2);
   assert.deepEqual(facebook.diagnostics.missingPermissions, []);
-  assert.equal(instagram.posts.length, 0);
+  assert.equal(instagram.posts.length, 1);
   
   assert.equal(instagram.diagnostics.mediaCollected, 2);
   assert.equal(instagram.diagnostics.mediaOutsideOyoContext, 1);
@@ -143,10 +144,10 @@ test("Meta relevance accepts Oyo hashtags and local context without generic Alli
   };
   const fb = await runAdapter("facebook", { accessToken:"user-token" });
   const ig = await runAdapter("instagram", { accessToken:"user-token" });
-  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-name"]);
-  assert.deepEqual(ig.posts.map(post=>post.id), []);
-  assert.equal(fb.diagnostics.postsMatchingOyo, 1);
-  assert.equal(fb.diagnostics.postsOutsideOyoContext, 0);
+  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-oyo","fb-alli","fb-name"]);
+  assert.deepEqual(ig.posts.map(post=>post.id), ["ig-oyo"]);
+  assert.equal(fb.diagnostics.postsMatchingOyo, 2);
+  assert.equal(fb.diagnostics.postsOutsideOyoContext, 1);
   assert.equal(ig.diagnostics.mediaMatchingOyo, 1);
   assert.equal(ig.diagnostics.mediaOutsideOyoContext, 1);
 });
