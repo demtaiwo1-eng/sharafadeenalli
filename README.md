@@ -1,5 +1,8 @@
 # CampTech Oyo — backend API
 
+- **Live frontend:** https://demtaiwo1-eng.github.io/sharafadeenalli.github.io/
+- **Backend API:** https://camptech-oyo-api.onrender.com
+
 This repository now contains an initial Node.js/PostgreSQL API foundation. It is source code, not a deployed or production-hardened service yet.
 
 ## Included
@@ -36,7 +39,7 @@ The website now includes an API Connections picker where an administrator can se
 1. Provision a managed PostgreSQL database (Neon is suitable for an initial managed database).
 2. Deploy this repository as a Node 20 web service or Docker service on a host that supports persistent server processes.
 3. Set environment variables from `.env.example` in the host's secret/configuration panel. Never commit actual secrets.
-4. Set `CORS_ORIGIN` to the exact website origin, for example `https://demtaiwo1-eng.github.io` (origin only; no path). Cross-origin requests are denied when no allowed origins are configured.
+4. Set `CORS_ORIGIN` to the exact frontend origin `https://demtaiwo1-eng.github.io` (origin only; no path). Add any separately configured custom domain as another comma-separated origin. Cross-origin requests are denied when no allowed origins are configured.
 5. Set a long random `ADMIN_API_TOKEN` in the host secret store. Ingestion records default to `draft`; set `status: "published"` only with `verificationStatus: "corroborated"` or `"verified"`.
 6. Run `npm install`, then `npm run migrate`, then `npm start`.
 7. Confirm `/health` returns `200` and `database: connected`.
