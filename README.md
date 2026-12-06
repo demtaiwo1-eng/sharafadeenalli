@@ -16,7 +16,8 @@ This repository now contains an initial Node.js/PostgreSQL API foundation. It is
 - `GET /v1/public/updates?limit=30&q=term` — published records, source links and verification labels.
 - `GET /v1/monitoring/summary?from=ISO_DATE&to=ISO_DATE` — aggregate source/topic counts.
 - `GET /v1/monitoring/scope` — the active Oyo State public-discourse scope, anchored on Sarafadeen Alli, with geographic coverage, issue areas and analysis guardrails.
-- `GET /v1/integrations/catalog` — supported platform/provider catalogue, capabilities, access notes and whether required environment variables are configured.
+- `GET /v1/integrations/catalog` — supported provider catalogue, collector implementation, safe persisted OAuth status and latest collection-run health; does not imply unrestricted platform coverage.
+- `GET /v1/admin/integrations/status` — authenticated view of the same integration readiness evidence.
 - `GET /v1/admin/integrations/status` — authenticated integration configuration status; never returns secret values.
 - `GET /v1/operations/projects` — public projects only.
 - `POST /v1/admin/updates` — protected ingestion endpoint; requires `Authorization: Bearer <ADMIN_API_TOKEN>`.
