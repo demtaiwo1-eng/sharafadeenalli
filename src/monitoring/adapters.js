@@ -577,74 +577,37 @@ async function gdelt() {
 }
 
 let blueskySearchTurn = 0;
-let blueskySession = null;
-async function getBlueskySession() {
-  const handle=String(process.env.BLUESKY_HANDLE||"").trim();
-  const password=String(process.env.BLUESKY_APP_PASSWORD||"").trim();
-  if(!handle||!password)return null;
-  const now=Date.now();
-  if(blueskySession?.accessJwt&&blueskySession.expiresAt>now+5*60*1000)return blueskySession;
-  const pds=blueskySession?.pds||"https://bsky.social";
-  const refresh=blueskySession?.refreshJwt;
-  const endpoint=refresh&&blueskySession?.expiresAt<=now+5*60*1000
-    ?pds+"/xrpc/com.atproto.server.refreshSession"
-    :"https://bsky.social/xrpc/com.atproto.server.createSession";
-  const response=await fetch(endpoint,{
-    method:refresh&&endpoint.includes("refreshSession")?"POST":"POST",
-    headers:{"Content-Type":"application/json",Accept:"application/json",...(refresh&&endpoint.includes("refreshSession")?{Authorization:"Bearer "+refresh}:{})},
-    body:JSON.stringify(refresh&&endpoint.includes("refreshSession")?{}:{identifier:handle,password}),
-    signal:AbortSignal.timeout(10000)
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.accessJwt) {
-    const error=new Error("bluesky_auth_failed_"+(data.error||response.status));
-    error.status=response.status;
-    throw error;
-  }
-  const pdsEndpoint=(data.didDoc?.service||[]).find(service=>service.type==="AtprotoPersonalDataServer")?.serviceEndpoint||pds;
-  blueskySession={accessJwt:data.accessJwt,refreshJwt:data.refreshJwt||refresh,pds:pdsEndpoint,expiresAt:now+90*60*1000};
-  return blueskySession;
-}
+const BLUESKY_SEARCH_TERMS = [
+  "Sarafadeen Alli", "Sharafadeen Alli", "#sarafadeen", "#sarafadeenalli",
+  "#sharafadeen", "#sharafadeenalli", "#oyo", "#alli #oyo"
+];
 async function bluesky() {
-  const session=await getBlueskySession();
-  if(!session)return {configured:false,posts:[],note:"Bluesky rapid search is dormant until BLUESKY_HANDLE and a dedicated BLUESKY_APP_PASSWORD are configured in the API service. Do not use the account's main password."};
-  // Rotate all supported name variants one authenticated search request per scan.
-  const query = FIRST_NAME_VARIANTS[blueskySearchTurn++ % FIRST_NAME_VARIANTS.length];
-  const url = session.pds + "/xrpc/app.bsky.feed.searchPosts?q=" +
-    encodeURIComponent(query) + "&sort=latest&limit=100";
-  const data = await fetchJson(url, {
-    headers: {
-      Accept: "application/json",
-      Authorization: "Bearer " + session.accessJwt,
-      "atproto-proxy": "did:web:api.bsky.app#bsky_appview"
-    },
-    timeoutMs: 8000
-  });
-  const posts = [];
-  for (const view of (data.posts || [])) {
-    const record = view.record || {};
-    const text = String(record.text || "");
-    const author = String(view.author?.handle || "");
-    const match = matchSubject(text, author + " " + String(view.author?.displayName || ""));
-    if (!match.matched || match.matchType === "first_name_candidate") continue;
-    const uri = String(view.uri || "");
-    const rkey = uri.split("/").pop();
-    if (!uri || !author || !rkey) continue;
+  // Public AppView search supports unauthenticated reads; do not require an account password.
+  const query=BLUESKY_SEARCH_TERMS[blueskySearchTurn++ % BLUESKY_SEARCH_TERMS.length];
+  const url="https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
+    encodeURIComponent(query)+"&sort=latest&limit=100";
+  const data=await fetchJson(url,{headers:{Accept:"application/json"},timeoutMs:12000});
+  const posts=[];
+  for(const view of (data.posts||[])){
+    const record=view.record||{};
+    const text=String(record.text||"");
+    const author=String(view.author?.handle||"");
+    const match=matchMonitoringScope(text,author+" "+String(view.author?.displayName||""));
+    if(!match.matched)continue;
+    const uri=String(view.uri||"");
+    const rkey=uri.split("/").pop();
+    if(!uri||!author||!rkey)continue;
     posts.push({
-      id: uri,
-      text,
-      url: "https://bsky.app/profile/" + encodeURIComponent(author) + "/post/" + encodeURIComponent(rkey),
-      author,
-      authorId: view.author?.did || null,
-      publishedAt: record.createdAt || view.indexedAt || null,
-      replies: [],
-      queryMatched: true
+      id:uri,text,
+      url:"https://bsky.app/profile/"+encodeURIComponent(author)+"/post/"+encodeURIComponent(rkey),
+      author,authorId:view.author?.did||null,
+      publishedAt:record.createdAt||view.indexedAt||null,
+      replies:[],queryMatched:true,match
     });
   }
   return {
-    configured: true,
-    posts,
-    note: "Authenticated public Bluesky search for monitored spelling variants; one latest-search request per fast scan. Results are limited to indexed posts returned by Bluesky."
+    configured:true,posts,
+    note:"Unauthenticated public Bluesky AppView search for candidate and Oyo hashtags; one rotating latest-search query per scan. Coverage is limited to public posts indexed and returned by Bluesky."
   };
 }
 
