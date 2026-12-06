@@ -87,6 +87,8 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
       else if (run?.status === "succeeded") connectionStatus = "connected";
       else if (["failed", "rate_limited"].includes(run?.status)) connectionStatus = "provider_unavailable";
       else connectionStatus = "oauth_token_present_not_tested";
+    } else if (run?.status === "running") {
+      connectionStatus = "checking";
     } else if (run?.status === "succeeded") {
       connectionStatus = "connected";
     } else if (configuredFromEnv) {
