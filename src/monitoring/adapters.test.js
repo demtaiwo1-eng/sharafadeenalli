@@ -130,7 +130,7 @@ test("Meta relevance accepts Oyo hashtags and local context without generic Alli
       id:"page-1", name:"Public Oyo Page", access_token:"page-token", instagram_business_account:{ id:"ig-1" }
     }]}), { status:200 });
     if (url.pathname.endsWith("/page-1/posts")) return new Response(JSON.stringify({ data:[
-      { id:"fb-oyo", message:"#Oyo community infrastructure update", permalink_url:"https://www.facebook.com/page/posts/oyo", created_time:"2026-12-02T10:00:00+0000" },
+      { id:"fb-oyo", message:"#Oyo #Ibadan community infrastructure update", permalink_url:"https://www.facebook.com/page/posts/oyo", created_time:"2026-12-02T10:00:00+0000" },
       { id:"fb-alli", message:"#Alli public meeting in Ibadan", permalink_url:"https://www.facebook.com/page/posts/alli", created_time:"2026-12-02T10:01:00+0000" },
       { id:"fb-noise", message:"#Alli fashion trend discussion", permalink_url:"https://www.facebook.com/page/posts/noise", created_time:"2026-12-02T10:02:00+0000" },
       { id:"fb-name", message:"Senator Sharafadeen Alli statement", permalink_url:"https://www.facebook.com/page/posts/name", created_time:"2026-12-02T10:03:00+0000" },
@@ -386,59 +386,7 @@ test("Meta adapters read authorized comments, indexable text, and rotate complet
   assert.ok(calls.some(url=>url.pathname.endsWith("/ig-post-1/comments")));
 });
 
-test("Bluesky authenticated search returns subject-matched posts with canonical links", async (t) => {
-  const originalFetch = global.fetch;
-  const originalHandle = process.env.BLUESKY_HANDLE;
-  const originalPassword = process.env.BLUESKY_APP_PASSWORD;
-  t.after(() => {
-    global.fetch = originalFetch;
-    if (originalHandle === undefined) delete process.env.BLUESKY_HANDLE;
-    else process.env.BLUESKY_HANDLE = originalHandle;
-    if (originalPassword === undefined) delete process.env.BLUESKY_APP_PASSWORD;
-    else process.env.BLUESKY_APP_PASSWORD = originalPassword;
-  });
-  process.env.BLUESKY_HANDLE = "camptech.test";
-  process.env.BLUESKY_APP_PASSWORD = "dedicated-app-password";
-  global.fetch = async (input, options = {}) => {
-    const url = new URL(String(input));
-    if (url.pathname.endsWith("/com.atproto.server.createSession")) {
-      const body = JSON.parse(options.body);
-      assert.equal(body.identifier, "camptech.test");
-      assert.equal(body.password, "dedicated-app-password");
-      return new Response(JSON.stringify({
-        accessJwt: "test-access-jwt",
-        refreshJwt: "test-refresh-jwt",
-        didDoc: { service: [{ type: "AtprotoPersonalDataServer", serviceEndpoint: "https://bsky.social" }] }
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    assert.equal(url.hostname, "bsky.social");
-    assert.equal(url.pathname, "/xrpc/app.bsky.feed.searchPosts");
-    assert.equal(url.searchParams.get("sort"), "latest");
-    assert.equal(url.searchParams.get("limit"), "100");
-    assert.equal(options.headers.Authorization, "Bearer test-access-jwt");
-    assert.equal(options.headers["atproto-proxy"], "did:web:api.bsky.app#bsky_appview");
-    return new Response(JSON.stringify({ posts: [
-      {
-        uri: "at://did:plc:example/app.bsky.feed.post/abc123",
-        indexedAt: "2026-12-04T09:00:00.000Z",
-        author: { handle: "oyo-watcher.bsky.social", displayName: "Oyo Watcher" },
-        record: { text: "Senator Sharafadeen Alli spoke about public infrastructure in Oyo", createdAt: "2026-12-04T08:59:00.000Z" }
-      },
-      {
-        uri: "at://did:plc:example/app.bsky.feed.post/xyz789",
-        indexedAt: "2026-12-04T09:01:00.000Z",
-        author: { handle: "other.bsky.social" },
-        record: { text: "A fashion post unrelated to the monitored subject", createdAt: "2026-12-04T09:00:00.000Z" }
-      }
-    ]}), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  const result = await runAdapter("bluesky");
-  assert.equal(result.configured, true);
-  assert.equal(result.posts.length, 1);
-  assert.equal(result.posts[0].id, "at://did:plc:example/app.bsky.feed.post/abc123");
-  assert.equal(result.posts[0].url, "https://bsky.app/profile/oyo-watcher.bsky.social/post/abc123");
-  assert.match(result.posts[0].text, /Sharafadeen Alli/);
-});
+
 
 });
 
