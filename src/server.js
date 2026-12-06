@@ -409,7 +409,7 @@ async function runFastPublicSearch(){
   try{
     const result=await runAdapter("bluesky");
     if(!result.configured){
-      fastPublicSearchLast={status:"not_configured",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:null,note:result.note||"Bluesky search credentials are not configured."};
+      fastPublicSearchLast={status:"not_configured",lastCheckedAt:new Date().toISOString(),postsReturned:0,newPosts:0,error:null,note:result.note||"The public Bluesky search endpoint is not currently available."};
       return;
     }
     for(const item of (result.posts||[])){
