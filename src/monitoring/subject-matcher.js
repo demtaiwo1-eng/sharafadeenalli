@@ -9,7 +9,7 @@ const TITLE_TERMS = new Set(["senator", "sen", "distinguished", "hon", "honourab
 const OYO_TERMS = new Set([
   "oyo", "ibadan", "ogbomosho", "ogbomoso", "iseyin", "saki",
   "ibarapa", "akinyele", "egbeda", "oluyole", "lagelu", "afijio",
-  "atiba", "atisbo", "irepo", "orelope", "iddo", "iwajowa", "kajola",
+  "atiba", "atisbo", "irepo", "orelope", "ido", "iwajowa", "kajola",
   "itesiwaju", "irepo", "oriire", "surulere", "onaara", "ogooluwa", "atiba"
 ]);
 
