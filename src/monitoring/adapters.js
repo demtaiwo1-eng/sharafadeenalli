@@ -478,7 +478,7 @@ async function mastodon(oauthAccessToken) {
   const configuredInstance=String(process.env.MASTODON_INSTANCE_URL || "").trim();
   const instance=String(configuredInstance || "https://mastodon.social").replace(/\/$/,"");
   const token=oauthAccessToken||process.env.MASTODON_ACCESS_TOKEN;
-  const headers=token ? { Authorization:"Bearer "+token } : {};
+  const headers={Accept:"application/json","User-Agent":"CampTechOyoMonitor/1.0",...(token?{Authorization:"Bearer "+token}:{})};
   const batches=await Promise.all(MASTODON_TAGS.map(async tag=>{
     try{return await fetchJson(instance+"/api/v1/timelines/tag/"+encodeURIComponent(tag)+"?limit=40",{headers});}
     catch{return [];}
