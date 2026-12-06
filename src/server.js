@@ -128,7 +128,7 @@ async function indexPostTerms(postId, platform, text) {
 }
 async function storeSocialPost({ platform, externalId, postUrl, authorHandle, authorId = null, postText, publishedAt, queryMatched = false, collectionMethod = "scheduled_api", matchResult = null }) {
   const match = matchMonitoringScope(postText, authorHandle);
-  if (!match.matched || match.confidence < 0.74 || !postUrl || !publishedAt) return null;
+  if (!match.matched || match.confidence < 0.78 || !postUrl || !publishedAt) return null;
   const matchedPhrase = [match.firstNameVariant, match.surname].filter(Boolean).join(" ") || match.firstNameVariant || match.oyoTerm || null;
   const matchedHashtags = [...String(postText).matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
   const result = await pool.query(
