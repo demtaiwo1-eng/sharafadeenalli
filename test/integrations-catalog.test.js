@@ -69,7 +69,7 @@ test("integration catalogue reflects persisted OAuth and live collector evidence
       youtube:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:"2026-12-01T00:00:00.000Z"}
     },
     collectionRuns:{
-      facebook:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:16,repliesSeen:0,errorsCount:0},
+      facebook:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:16,repliesSeen:0,errorsCount:0,coverageSummary:"16 Page posts returned; 0 matched the Oyo scope; 0 saved."},
       instagram:{status:"partial",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:9,repliesSeen:0,errorsCount:1},
       youtube:{status:"partial",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:0,repliesSeen:0,errorsCount:1},
       mastodon:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:0,repliesSeen:0,errorsCount:0},
@@ -82,6 +82,7 @@ test("integration catalogue reflects persisted OAuth and live collector evidence
   assert.equal(byId.facebook.connectionStatus,"connected");
   assert.equal(byId.facebook.connected,true);
   assert.equal(byId.facebook.lastCollection.postsSeen,16);
+  assert.match(byId.facebook.lastCollection.coverageSummary,/0 matched the Oyo scope/);
   assert.equal(byId.instagram.connectionStatus,"partial_access");
   assert.equal(byId.instagram.connected,true);
   assert.equal(byId.youtube.connectionStatus,"reauthorization_required");
