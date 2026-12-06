@@ -531,14 +531,18 @@ async function rss() {
 }
 
 async function gdelt() {
-  // DOC 2.0 supports an absolute/relative window of up to the latest three months.
-  // Search spelling variants together and retain the exact 90-day window locally.
+  // Keep the free DOC query compact: long OR lists can produce non-JSON error pages.
+  const queryTerms = [
+    '"Sarafadeen Alli"', '"Sharafadeen Alli"', '"Sarafadeen"', '"Sharafadeen"',
+    '"#sarafadeen"', '"#sarafadeenalli"', '"#sharafadeen"', '"#sharafadeenalli"',
+    '"#oyo"', '"Oyo State"', '"Ibadan"', '"Ogbomoso"', '"Iseyin"', '"Saki"', '"Ibarapa"', '"Oke-Ogun"'
+  ];
   const params = new URLSearchParams({
-    query: SEARCH_QUERIES.map(query => query.replace(/"/g, "")).map(query => '"' + query + '"' ).join(" OR "),
+    query: queryTerms.join(" OR "),
     mode: "ArtList",
     format: "json",
-    maxrecords: "250",
-    timespan: "3m",
+    maxrecords: "75",
+    timespan: "7d",
     sort: "DateDesc"
   });
   let response;
@@ -548,21 +552,29 @@ async function gdelt() {
       signal: AbortSignal.timeout(25000)
     });
     if (response.status !== 429 || attempt === 2) break;
-    // GDELT asks clients to keep requests at least five seconds apart.
     await new Promise(resolve => setTimeout(resolve, 6500 * (attempt + 1)));
   }
-  if (!response.ok) { const error = new Error("gdelt_http_" + response.status); error.status = response.status; throw error; }
-  if (!(response.headers.get("content-type") || "").includes("json")) throw new Error("gdelt_non_json_response");
-  const data = await response.json();
-  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  if (!response.ok) {
+    const error = new Error("gdelt_http_" + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  const body = await response.text();
+  let data;
+  try { data = JSON.parse(body); }
+  catch {
+    const error = new Error("gdelt_non_json_response");
+    error.status = response.status;
+    throw error;
+  }
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const posts = (data.articles || []).filter(item => item.url && item.title && item.seendate).map(item => {
     const match = String(item.seendate).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     const publishedAt = match ? new Date(Date.UTC(Number(match[1]), Number(match[2])-1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]))).toISOString() : null;
     return { id: item.url, text: String(item.title).slice(0,12000), url: item.url, author: item.domain || item.sourcecountry || "GDELT-indexed publisher", publishedAt, replies: [], queryMatched: true };
   }).filter(item => item.publishedAt && Date.parse(item.publishedAt) >= cutoff && exactAnchor(item.text));
-  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across Sarafadeen/Sharafadeen name variants. Rolling three-month API window, capped at 250 articles per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
+  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across candidate hashtags and Oyo place names. Rolling seven-day API window, capped at 75 article metadata records per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
 }
-
 
 let blueskySearchTurn = 0;
 let blueskySession = null;
