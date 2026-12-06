@@ -607,7 +607,7 @@ async function bluesky() {
   }
   return {
     configured:true,posts,
-    note:"Unauthenticated public Bluesky AppView search for candidate and Oyo hashtags; one rotating latest-search query per scan. Coverage is limited to public posts indexed and returned by Bluesky."
+    note:"Unauthenticated public Bluesky search API for candidate and Oyo hashtags; one rotating latest-search query per scan. Coverage is limited to public posts indexed and returned by Bluesky."
   };
 }
 
