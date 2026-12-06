@@ -1,4 +1,5 @@
 const { Pool } = require("pg");
+const { secureDatabaseUrl } = require("./config/database-url");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -8,7 +9,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: secureDatabaseUrl(process.env.DATABASE_URL, process.env.PGSSLMODE),
   ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: true }
 });
 
