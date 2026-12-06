@@ -1,6 +1,6 @@
 const { generateSearchQueries, matchSubject, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
 const SEARCH_QUERIES = generateSearchQueries();
-const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"'])];
+const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"', "#sarafadeen", "#sarafadeenalli", "#sharafadeen", "#sharafadeenalli", "#oyo", '"#alli #oyo"'])];
 const DEFAULT_QUERY = PROVIDER_TERMS.join("|");
 const REDDIT_QUERY = PROVIDER_TERMS.join(" OR ");
 let youtubeSearchCache = { expiresAt:0, value:null };
