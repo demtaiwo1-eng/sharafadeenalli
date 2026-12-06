@@ -94,7 +94,7 @@ function matchSubject(text, context = "") {
 
 function matchOyoPublicDiscourse(text, context = "") {
   const content=String(text||"")+" "+String(context||"");
-  const oyoTag=/(^|[^\\p{L}\\p{N}_])#oyo(?![\\p{L}\\p{N}_])/iu.test(content);
+  const oyoTag=/(^|[^\p{L}\p{N}_])#oyo(?![\p{L}\p{N}_])/iu.test(content);
   if(oyoTag)return {matched:true,confidence:0.9,matchType:"oyo_hashtag",scopeType:"oyo_public_discourse",oyoTerm:"#oyo"};
   const localTokens=tokens(content);
   const place=localTokens.find(token=>OYO_TERMS.has(token));
