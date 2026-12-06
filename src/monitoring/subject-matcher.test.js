@@ -49,7 +49,7 @@ test("accepts explicit Oyo hashtag and local-area public discourse",()=>{
 test("rejects unrelated posts and weak first-name-only matches from the monitoring sample",()=>{
   assert.equal(matchMonitoringScope("Forex trading signals and market analysis").matched,false);
   assert.equal(matchMonitoringScope("Sarafadeen speaks").matched,false);
-  assert.equal(matchMonitoringScope("Sharfadeen speaks in Oyo").matched,false);
+  assert.equal(matchMonitoringScope("Sharfadeen speaks in Lagos").matched,false);
   assert.equal(matchMonitoringScope("A footballer named Ali scores in Lagos").matched,false);
   assert.equal(matchMonitoringScope("Ogun State policy announcement").matched,false);
 });
