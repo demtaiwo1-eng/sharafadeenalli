@@ -130,7 +130,7 @@ async function storeSocialPost({ platform, externalId, postUrl, authorHandle, au
   const match = matchMonitoringScope(postText, authorHandle);
   if (!match.matched || match.confidence < 0.74 || !postUrl || !publishedAt) return null;
   const matchedPhrase = [match.firstNameVariant, match.surname].filter(Boolean).join(" ") || match.firstNameVariant || match.oyoTerm || null;
-  const matchedHashtags = [...String(postText).matchAll(/(^|[^\\p{L}\\p{N}_])(#[\\p{L}\\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
+  const matchedHashtags = [...String(postText).matchAll(/(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
   const result = await pool.query(
     "INSERT INTO social_posts (platform, external_id, post_url, author_handle, post_text, published_at, matched_hashtags, source_author_id, matched_phrase, match_reason, match_confidence, collection_method, collected_at) VALUES ($1,$2,$3,$4,$5,$6,$7::TEXT[],$8,$9,$10,$11,$12,NOW()) ON CONFLICT DO NOTHING RETURNING id",
     [platform, externalId, postUrl, String(authorHandle || "").slice(0,160), postText, publishedAt, matchedHashtags, authorId || null, matchedPhrase, String(match.matchType || "matched").slice(0,80), Number(match.confidence || 0), String(collectionMethod || "scheduled_api").slice(0,40)]
