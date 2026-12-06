@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { generateSearchQueries, matchSubject, editDistance } = require("./subject-matcher");
+const { generateSearchQueries, matchSubject, matchMonitoringScope, editDistance } = require("./subject-matcher");
 
 test("generates first-name and surname combinations plus partial variants", () => {
   const queries = generateSearchQueries();
@@ -30,4 +30,25 @@ test("does not classify a bare common surname as a subject match", () => {
 
 test("bounded edit distance handles transpositions as two edits", () => {
   assert.equal(editDistance("sarafadeen", "sarafadeem", 2), 1);
+});
+
+test("includes the Oyo and candidate hashtag combinations in discovery queries",()=>{
+  const queries=generateSearchQueries();
+  assert.ok(queries.includes("#sarafadeen"));
+  assert.ok(queries.includes("#alli #oyo"));
+  assert.ok(queries.includes("#sarafadeenalli #oyo"));
+  assert.ok(queries.includes("#oyo"));
+});
+
+test("accepts explicit Oyo hashtag and local-area public discourse",()=>{
+  assert.equal(matchMonitoringScope("Community update #oyo").matchType,"oyo_hashtag");
+  assert.equal(matchMonitoringScope("Road repairs reported in Ibadan North").scopeType,"oyo_public_discourse");
+  assert.equal(matchMonitoringScope("Senator Sarafadeen Alli visits Ogbomoso").scopeType,"candidate");
+});
+
+test("rejects unrelated posts and weak first-name-only matches from the monitoring sample",()=>{
+  assert.equal(matchMonitoringScope("Forex trading signals and market analysis").matched,false);
+  assert.equal(matchMonitoringScope("Sarafadeen speaks").matched,false);
+  assert.equal(matchMonitoringScope("A footballer named Ali scores in Lagos").matched,false);
+  assert.equal(matchMonitoringScope("Ogun State policy announcement").matched,false);
 });
