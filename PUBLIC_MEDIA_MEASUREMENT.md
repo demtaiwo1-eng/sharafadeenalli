@@ -4,6 +4,10 @@
 
 This framework describes what is present in accessible public reporting and platform records. It does not rate a politician or party, infer voter preference, estimate electability, predict election outcomes, or optimize political persuasion. A public-discourse sample is not a representative survey.
 
+## Monitoring inclusion and confidence
+
+The aggregate monitoring sample includes high-confidence candidate references (full-name matches, explicit candidate hashtags and strong first-name-plus-Oyo context) and public Oyo-discourse matches (the `#oyo` hashtag or recognised Oyo place names). Weak first-name-only matches, unrelated platform posts and records that cannot be tied to either monitoring scope are excluded from analytics. Inclusion is not verification: records remain leads until a human checks the source and context. Candidate references without explicit Oyo evidence remain geographically unconfirmed and are labelled accordingly.
+
 ## Measurement families
 
 | Family | Indicator | Definition |
