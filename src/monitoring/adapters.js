@@ -3,6 +3,7 @@ const SEARCH_QUERIES = generateSearchQueries();
 const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"', "#sarafadeen", "#sarafadeenalli", "#sharafadeen", "#sharafadeenalli", "#oyo", '"#alli #oyo"'])];
 const DEFAULT_QUERY = PROVIDER_TERMS.join("|");
 const REDDIT_QUERY = PROVIDER_TERMS.join(" OR ");
+const MASTODON_TAGS = ["sarafadeen", "sarafadeenalli", "sharafadeen", "sharafadeenalli", "oyo", "alli"];
 let youtubeSearchCache = { expiresAt:0, value:null };
 let youtubeBackoffUntil = 0;
 let youtubeBackoffMs = 15 * 60 * 1000;
@@ -138,7 +139,7 @@ async function youtube(oauthAccessToken, credentials={}) {
     search=youtubeSearchCache.value;
   } else {
     try {
-      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&q="+encodeURIComponent("Sarafadeen|Sharafadeen")+keyParam,{headers});
+      search=await fetchJson("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&q="+encodeURIComponent("Sarafadeen|Sharafadeen|#Sarafadeen|#SarafadeenAlli|#Oyo|#Alli")+keyParam,{headers});
       youtubeSearchCache={expiresAt:Date.now()+30*60*1000,value:search};
       youtubeBackoffMs=15*60*1000;
     } catch(error) {
