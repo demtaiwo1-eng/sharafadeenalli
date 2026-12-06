@@ -1,4 +1,4 @@
-const { generateSearchQueries, matchSubject, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
+const { generateSearchQueries, matchSubject, matchMonitoringScope, FIRST_NAME_VARIANTS, SURNAME_VARIANTS } = require("./subject-matcher");
 const SEARCH_QUERIES = generateSearchQueries();
 const PROVIDER_TERMS = [...new Set([...FIRST_NAME_VARIANTS, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"', "#sarafadeen", "#sarafadeenalli", "#sharafadeen", "#sharafadeenalli", "#oyo", '"#alli #oyo"'])];
 const DEFAULT_QUERY = PROVIDER_TERMS.join("|");
@@ -50,7 +50,7 @@ function xmlValue(block, names) {
   }
   return "";
 }
-function exactAnchor(text, context = "") { return matchSubject(text, context).matched; }
+function exactAnchor(text, context = "") { return matchMonitoringScope(text, context).matched; }
 
 const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function isOyoNewsItem(text, feedUrl) {
@@ -269,17 +269,16 @@ async function facebook(oauthAccessToken, credentials={}) {
         diagnostics.apiPostsReturned+=pagePosts.length;
         for(const post of pagePosts) {
           const text=String(post.message || "");
-          const subjectMatch=matchSubject(text,page.name);
+          const scopeMatch=matchMonitoringScope(text);
           const identityMatch=matchSubject(page.name).matched;
-          if(!subjectMatch.matched) continue;
-          const oyoContext=subjectMatch.matched;
+          if(!scopeMatch.matched && !identityMatch) continue;
+          const oyoContext=OYO_LOCAL_RELEVANCE.test(text);
           if(!post.permalink_url || !post.created_time) continue;
           diagnostics.postsCollected++;
           if(oyoContext) diagnostics.postsMatchingOyo++;
           else diagnostics.postsOutsideOyoContext++;
-          if(identityMatch && !isOyoSocialItem(text)) diagnostics.postsMatchedByPageIdentity++;
-          // Every post on a Page explicitly authorised by the connected user is eligible.
-          // Oyo relevance remains a separate analytics label; it is not used to drop comments.
+          if(identityMatch && !oyoContext) diagnostics.postsMatchedByPageIdentity++;
+          const subjectMatch=scopeMatch.matched?scopeMatch:{matched:true,confidence:1,matchType:"managed_candidate_page_identity",scopeType:"candidate"};
           const item={id:post.id,text,url:post.permalink_url,author:page.name || post.from?.name || "",authorId:post.from?.id || null,publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
@@ -326,8 +325,10 @@ async function facebook(oauthAccessToken, credentials={}) {
         diagnostics.apiPostsReturned+=result.data.length;
         for(const post of result.data) {
           const text=String(post.message||"");
-          const subjectMatch=matchSubject(text,pageInfo.name||"");
-          if(!subjectMatch.matched || !post.permalink_url || !post.created_time) continue;
+          const scopeMatch=matchMonitoringScope(text);
+          const identityMatch=matchSubject(pageInfo.name||"").matched;
+          if((!scopeMatch.matched&&!identityMatch) || !post.permalink_url || !post.created_time) continue;
+          const subjectMatch=scopeMatch.matched?scopeMatch:{matched:true,confidence:1,matchType:"managed_candidate_page_identity",scopeType:"candidate"};
           const item={id:post.id,text,url:post.permalink_url,author:pageInfo.name||"",publishedAt:post.created_time,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && post.id && !skipIds.has(String(post.id))) {
             try {
@@ -421,18 +422,17 @@ async function instagram(oauthAccessToken, credentials={}) {
         diagnostics.mediaReturned+=mediaItems.length;
         for(const media of mediaItems) {
           const text=String(media.caption || "");
-          const identityMatch=exactAnchor(page.name) || exactAnchor(media.username);
-          const oyoContext=isOyoSocialItem(text) || identityMatch;
+          const identityMatch=matchSubject(page.name).matched || matchSubject(media.username).matched;
+          const scopeMatch=matchMonitoringScope(text);
+          const oyoContext=OYO_LOCAL_RELEVANCE.test(text);
           if(!media.permalink || !media.timestamp) continue;
           diagnostics.mediaCollected++;
           if(oyoContext) diagnostics.mediaMatchingOyo++;
           else diagnostics.mediaOutsideOyoContext++;
-          if(identityMatch && !isOyoSocialItem(text)) diagnostics.mediaMatchedByAccountIdentity++;
-          // All media on a linked professional account authorised by the user is eligible.
-          // Oyo relevance is classified separately so the report can disclose unconfirmed geography.
+          if(identityMatch && !oyoContext) diagnostics.mediaMatchedByAccountIdentity++;
           const author=media.username || page.name || "";
-          const subjectMatch=matchSubject(text,author+" "+page.name);
-          if(!subjectMatch.matched) continue;
+          if(!scopeMatch.matched && !identityMatch) continue;
+          const subjectMatch=scopeMatch.matched?scopeMatch:{matched:true,confidence:1,matchType:"managed_candidate_account_identity",scopeType:"candidate"};
           const item={id:media.id,text,url:media.permalink,author,authorId:page.instagram_business_account.id,publishedAt:media.timestamp,replies:[],queryMatched:true,match:subjectMatch};
           if(diagnostics.commentPermissionReady && diagnostics.commentPostsChecked<META_COMMENT_POST_LIMIT && media.id && !skipIds.has(String(media.id))) {
             try {
