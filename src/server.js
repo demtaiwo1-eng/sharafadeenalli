@@ -9,7 +9,7 @@ const { MONITORING_SCOPE } = require("./config/monitoring-scope");
 const { aggregatePosts, buildReport } = require("./analytics/engine");
 const { buildPerformanceReport } = require("./analytics/performance");
 const { runAdapter } = require("./monitoring/adapters");
-const { matchSubject } = require("./monitoring/subject-matcher");
+const { matchSubject, matchMonitoringScope } = require("./monitoring/subject-matcher");
 const { createEditorialRouter } = require("./review/editorial");
 const { createPresenceRouter } = require("./analytics/presence-kpi");
 const { createPresenceEvidenceBridgeRouter } = require("./analytics/presence-evidence-bridge");
@@ -127,9 +127,9 @@ async function indexPostTerms(postId, platform, text) {
   }
 }
 async function storeSocialPost({ platform, externalId, postUrl, authorHandle, authorId = null, postText, publishedAt, queryMatched = false, collectionMethod = "scheduled_api", matchResult = null }) {
-  const match = matchResult || matchSubject(postText, authorHandle);
-  if (!match.matched || !postUrl || !publishedAt) return null;
-  const matchedPhrase = [match.firstNameVariant, match.surname].filter(Boolean).join(" ") || match.firstNameVariant || null;
+  const match = matchMonitoringScope(postText, authorHandle);
+  if (!match.matched || match.confidence < 0.74 || !postUrl || !publishedAt) return null;
+  const matchedPhrase = [match.firstNameVariant, match.surname].filter(Boolean).join(" ") || match.firstNameVariant || match.oyoTerm || null;
   const matchedHashtags = [...String(postText).matchAll(/(^|[^\\p{L}\\p{N}_])(#[\\p{L}\\p{N}_]{2,100})/gu)].map(match => match[2].toLowerCase());
   const result = await pool.query(
     "INSERT INTO social_posts (platform, external_id, post_url, author_handle, post_text, published_at, matched_hashtags, source_author_id, matched_phrase, match_reason, match_confidence, collection_method, collected_at) VALUES ($1,$2,$3,$4,$5,$6,$7::TEXT[],$8,$9,$10,$11,$12,NOW()) ON CONFLICT DO NOTHING RETURNING id",
@@ -674,11 +674,20 @@ app.get("/v1/monitoring/summary", dbRequired, async (req, res, next) => {
 
 const ANALYTICS_TYPES = new Set(["trend","sentiment","issue_map","swot","pestle","risk","evidence_review"]);
 async function generateMonitoringReport(type, days) {
-  const result = await pool.query(
-    "SELECT id, platform, post_url, post_text AS text, published_at, ingested_at FROM social_posts WHERE published_at >= NOW() - ($1::int * INTERVAL '1 day') AND verification_status <> 'excluded' UNION ALL SELECT id, platform, post_url, content AS text, published_at, ingested_at FROM social_threads WHERE published_at >= NOW() - ($1::int * INTERVAL '1 day') ORDER BY published_at DESC NULLS LAST LIMIT 5000",
-    [days]
-  );
-  const aggregate = aggregatePosts(result.rows);
+  const [postResult,threadResult] = await Promise.all([
+    pool.query(
+      "SELECT id, platform, post_url, post_text AS text, author_handle AS \"authorHandle\", published_at, ingested_at, verification_status FROM social_posts WHERE published_at >= NOW() - ($1::int * INTERVAL '1 day') AND verification_status <> 'excluded' ORDER BY published_at DESC NULLS LAST LIMIT 5000",
+      [days]
+    ),
+    pool.query(
+      "SELECT id, platform, root_post_id, post_url, content AS text, author_handle AS \"authorHandle\", published_at, ingested_at FROM social_threads WHERE published_at >= NOW() - ($1::int * INTERVAL '1 day') ORDER BY published_at DESC NULLS LAST LIMIT 10000",
+      [days]
+    )
+  ]);
+  const relevantPosts=postResult.rows.filter(post=>matchMonitoringScope(post.text,post.authorHandle).matched);
+  const relevantPostIds=new Set(relevantPosts.map(post=>post.id));
+  const relevantThreads=threadResult.rows.filter(thread=>relevantPostIds.has(thread.root_post_id)||matchMonitoringScope(thread.text,thread.authorHandle).matched);
+  const aggregate = aggregatePosts([...relevantPosts,...relevantThreads]);
   return buildReport(type, aggregate, days);
 }
 
@@ -697,24 +706,31 @@ app.get("/v1/monitoring/performance", dbRequired, async (req,res,next) => {
   try {
     const allTime=String(req.query.period||"").toLowerCase()==="all";
     const days=allTime?null:Math.min(Math.max(Number.parseInt(req.query.days,10)||30,1),90);
-    const [postResult,hashtagResult,commentResult]=await Promise.all([
-      pool.query(
-        "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\", COUNT(st.id) FILTER (WHERE position('?' in st.content)>0 OR position('？' in st.content)>0)::int AS \"questionCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND ($1::int IS NULL OR st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND sp.verification_status <> 'excluded' AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
-        [days]
-      ),
-      pool.query(
-        "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE sp.id IS NOT NULL)::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_posts sp ON sp.id=pk.source_post_id LEFT JOIN social_threads st ON st.id=pk.source_thread_id LEFT JOIN social_posts comment_root ON comment_root.id=st.root_post_id WHERE pk.term_type='hashtag' AND pk.normalized_keyword ~ '[[:alpha:]]' AND ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND ((sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') OR (comment_root.platform IN ('youtube','facebook','instagram') OR comment_root.post_text ~* '(sarafadeen|sharafadeen)')) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC, \"commentCount\" DESC LIMIT 100",
-        [days]
-      ),
-      pool.query(
-        "SELECT st.id, st.root_post_id AS \"rootPostId\", st.platform, st.content AS text, st.published_at AS \"publishedAt\" FROM social_threads st JOIN social_posts sp ON sp.id=st.root_post_id WHERE ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND ($1::int IS NULL OR st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) AND (sp.platform IN ('youtube','facebook','instagram') OR sp.post_text ~* '(sarafadeen|sharafadeen)') ORDER BY st.published_at DESC NULLS LAST LIMIT 5000",
-        [days]
-      )
-    ]);
-    const posts=postResult.rows.map(post=>({...post,commentCount:Number(post.commentCount)||0,questionCount:Number(post.questionCount)||0}));
-    const commentRows=commentResult.rows;
+    const postResult=await pool.query(
+      "SELECT sp.id, sp.platform, sp.post_url AS url, sp.post_text AS text, sp.author_handle AS \"authorHandle\", sp.published_at AS \"publishedAt\", COUNT(st.id)::int AS \"commentCount\", COUNT(st.id) FILTER (WHERE position('?' in st.content)>0 OR position('？' in st.content)>0)::int AS \"questionCount\" FROM social_posts sp LEFT JOIN social_threads st ON st.root_post_id=sp.id AND ($1::int IS NULL OR st.published_at >= NOW()-($1::int*INTERVAL '1 day') OR st.published_at IS NULL) WHERE ($1::int IS NULL OR sp.published_at >= NOW()-($1::int*INTERVAL '1 day')) AND sp.verification_status <> 'excluded' GROUP BY sp.id,sp.platform,sp.post_url,sp.post_text,sp.author_handle,sp.published_at ORDER BY sp.published_at DESC NULLS LAST LIMIT 2500",
+      [days]
+    );
+    const posts=postResult.rows
+      .filter(post=>matchMonitoringScope(post.text,post.authorHandle).matched)
+      .map(post=>({...post,commentCount:Number(post.commentCount)||0,questionCount:Number(post.questionCount)||0}));
+    const eligibleIds=posts.map(post=>post.id);
+    let hashtags=[],commentRows=[];
+    if(eligibleIds.length){
+      const [hashtagResult,commentResult]=await Promise.all([
+        pool.query(
+          "SELECT pk.normalized_keyword AS hashtag, COUNT(DISTINCT pk.source_post_id) FILTER (WHERE pk.source_post_id=ANY($2::uuid[]))::int AS \"postCount\", COUNT(DISTINCT pk.source_thread_id) FILTER (WHERE st.id IS NOT NULL)::int AS \"commentCount\", SUM(pk.occurrences)::int AS occurrences FROM post_keywords pk LEFT JOIN social_threads st ON st.id=pk.source_thread_id WHERE pk.term_type='hashtag' AND pk.normalized_keyword ~ '[[:alpha:]]' AND (pk.source_post_id=ANY($2::uuid[]) OR st.root_post_id=ANY($2::uuid[])) AND ($1::int IS NULL OR (pk.source_post_id IS NOT NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=pk.source_post_id AND p.published_at>=NOW()-($1::int*INTERVAL '1 day'))) OR (st.id IS NOT NULL AND (st.published_at IS NULL OR st.published_at>=NOW()-($1::int*INTERVAL '1 day')))) GROUP BY pk.normalized_keyword ORDER BY \"postCount\" DESC,\"commentCount\" DESC LIMIT 100",
+          [days,eligibleIds]
+        ),
+        pool.query(
+          "SELECT st.id, st.root_post_id AS \"rootPostId\", st.platform, st.content AS text, st.published_at AS \"publishedAt\", st.author_handle AS \"authorHandle\" FROM social_threads st WHERE st.root_post_id=ANY($1::uuid[]) AND ($2::int IS NULL OR st.published_at >= NOW()-($2::int*INTERVAL '1 day') OR st.published_at IS NULL) ORDER BY st.published_at DESC NULLS LAST LIMIT 5000",
+          [eligibleIds,days]
+        )
+      ]);
+      hashtags=hashtagResult.rows;
+      commentRows=commentResult.rows;
+    }
     const commentThemes=aggregatePosts(commentRows).issueMap;
-    const report=buildPerformanceReport({posts,hashtags:hashtagResult.rows,commentThemes,days,periodLabel:allTime?"All-time":"Last "+days+" days"});
+    const report=buildPerformanceReport({posts,hashtags,commentThemes,days,periodLabel:allTime?"All-time":"Last "+days+" days"});
     res.set("Cache-Control","no-store");
     res.json(report);
   }catch(error){next(error);}
