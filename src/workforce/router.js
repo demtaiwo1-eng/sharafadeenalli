@@ -289,6 +289,87 @@ function createWorkforceRouter({express,pool,bootstrapToken}) {
       FROM workforce_audit_events e LEFT JOIN workforce_users u ON u.id=e.actor_user_id ORDER BY e.created_at DESC LIMIT 200`);res.json({items:result.rows});}
     catch(error){next(error);}
   });
+
+  const fieldReportCategories = new Set([
+    "Event update",
+    "Infrastructure or service issue",
+    "Public information correction",
+    "Safety observation",
+    "Other observation"
+  ]);
+
+  router.get("/field-reports",async(req,res,next)=>{
+    try {
+      const canSeeAll=["owner","admin","director","reviewer"].includes(req.workforceUser.role);
+      const result=await pool.query(`SELECT f.id,f.category,f.lga,f.ward,f.description,f.source_url AS "sourceUrl",
+        f.status,f.review_note AS "reviewNote",f.reviewed_at AS "reviewedAt",f.created_at AS "createdAt",
+        f.submitted_by AS "submittedById",u.display_name AS "submittedBy",
+        f.reviewed_by AS "reviewedById",reviewer.display_name AS "reviewedBy"
+        FROM workforce_field_reports f
+        JOIN workforce_users u ON u.id=f.submitted_by
+        LEFT JOIN workforce_users reviewer ON reviewer.id=f.reviewed_by
+        WHERE ($1::boolean=TRUE OR f.submitted_by=$2)
+        ORDER BY f.created_at DESC LIMIT 200`,[canSeeAll,req.workforceUser.id]);
+      res.set("Cache-Control","no-store");
+      res.json({items:result.rows});
+    } catch(error){next(error);}
+  });
+
+  router.post("/field-reports",async(req,res,next)=>{
+    if(req.workforceUser.role==="viewer")return res.status(403).json({error:"field_report_submission_not_permitted"});
+    const category=String(req.body?.category||"").trim();
+    const lga=String(req.body?.lga||"").trim().slice(0,100);
+    const ward=String(req.body?.ward||"").trim().slice(0,100);
+    const description=String(req.body?.description||"").trim().slice(0,3000);
+    const sourceUrl=String(req.body?.sourceUrl||"").trim().slice(0,2048)||null;
+    const accuracyConfirmed=req.body?.accuracyConfirmed===true;
+    let validSource=true;
+    if(sourceUrl){
+      try{const parsed=new URL(sourceUrl);validSource=["http:","https:"].includes(parsed.protocol);}
+      catch{validSource=false;}
+    }
+    if(!fieldReportCategories.has(category)||lga.length<2||description.length<20||!accuracyConfirmed||!validSource){
+      return res.status(400).json({error:"valid_category_lga_description_accuracy_confirmation_and_optional_http_source_required"});
+    }
+    try {
+      const result=await pool.query(`INSERT INTO workforce_field_reports
+        (category,lga,ward,description,source_url,accuracy_confirmed,submitted_by)
+        VALUES($1,$2,$3,$4,$5,TRUE,$6)
+        RETURNING id,category,lga,ward,description,source_url AS "sourceUrl",status,created_at AS "createdAt"`,
+        [category,lga,ward,description,sourceUrl,req.workforceUser.id]);
+      await audit(req.workforceUser.id,"field_report_submitted","field_report",result.rows[0].id,{category,lga,hasSource:Boolean(sourceUrl)});
+      res.status(201).set("Cache-Control","no-store").json({item:{...result.rows[0],submittedBy:req.workforceUser.displayName}});
+    } catch(error){next(error);}
+  });
+
+  router.post("/field-reports/:id/reviews",allow("owner","admin","reviewer"),async(req,res,next)=>{
+    const id=Number(req.params.id);
+    const decision=String(req.body?.decision||"");
+    const notes=String(req.body?.notes||"").trim().slice(0,5000);
+    if(!Number.isInteger(id)||id<1||!["verified","changes_requested","rejected"].includes(decision)||notes.length<5){
+      return res.status(400).json({error:"valid_field_report_decision_and_review_notes_required"});
+    }
+    let client;
+    try{
+      client=await pool.connect();
+      await client.query("BEGIN");
+      const found=await client.query("SELECT id,submitted_by,status FROM workforce_field_reports WHERE id=$1 FOR UPDATE",[id]);
+      if(!found.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"field_report_not_found"});}
+      const report=found.rows[0];
+      if(Number(report.submitted_by)===req.workforceUser.id){await client.query("ROLLBACK");return res.status(409).json({error:"independent_field_report_review_required"});}
+      if(report.status!=="submitted"){await client.query("ROLLBACK");return res.status(409).json({error:"field_report_already_reviewed"});}
+      await client.query("UPDATE workforce_field_reports SET status=$2,reviewed_by=$3,review_note=$4,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1",
+        [id,decision,req.workforceUser.id,notes]);
+      await client.query("INSERT INTO workforce_audit_events(actor_user_id,action,entity_type,entity_id,details) VALUES($1,'field_report_reviewed','field_report',$2,$3::jsonb)",
+        [req.workforceUser.id,String(id),JSON.stringify({decision})]);
+      await client.query("COMMIT");
+      res.set("Cache-Control","no-store").json({reviewed:true,status:decision});
+    }catch(error){
+      if(client)await client.query("ROLLBACK").catch(()=>{});
+      next(error);
+    }finally{client?.release();}
+  });
+
   return router;
 }
 

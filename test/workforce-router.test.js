@@ -152,3 +152,58 @@ test("password changes require the current password and reject a wrong current p
   assert.equal(res.statusCode,401);
   assert.equal(res.body.error,"current_password_incorrect");
 });
+
+
+test("persistent field report routes are registered",()=>{
+  const express=mockExpress();
+  createWorkforceRouter({express,pool:{},bootstrapToken:"unused"});
+  const paths=express.routes.map(route=>route.method+" "+route.path);
+  assert.ok(paths.includes("GET /field-reports"));
+  assert.ok(paths.includes("POST /field-reports"));
+  assert.ok(paths.includes("POST /field-reports/:id/reviews"));
+});
+
+test("field report submission requires explicit accuracy confirmation",async()=>{
+  const express=mockExpress();
+  let writes=0;
+  createWorkforceRouter({express,pool:{query:async()=>{writes++;return {rows:[],rowCount:0};}},bootstrapToken:"unused"});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/field-reports");
+  const req={body:{
+    category:"Event update",lga:"Ibadan North",ward:"Ward 1",
+    description:"A sufficiently detailed observation for this validation test.",
+    sourceUrl:"https://example.org/report",accuracyConfirmed:false
+  },workforceUser:{id:4,displayName:"Field Specialist",role:"specialist"}};
+  const res=response();
+  await route.handlers[0](req,res,error=>{throw error;});
+  assert.equal(res.statusCode,400);
+  assert.equal(writes,0);
+});
+
+test("valid field reports are persisted and attributed to the signed-in user",async()=>{
+  const express=mockExpress();
+  const saved={
+    id:22,category:"Event update",lga:"Ibadan North",ward:"Ward 1",
+    description:"A sufficiently detailed observation with source context.",
+    sourceUrl:"https://example.org/report",status:"submitted",createdAt:"2026-12-07T00:00:00.000Z"
+  };
+  const statements=[];
+  const pool={async query(sql,params=[]){
+    statements.push(sql);
+    if(sql.includes("INSERT INTO workforce_field_reports"))return {rows:[saved],rowCount:1};
+    return {rows:[],rowCount:1};
+  }};
+  createWorkforceRouter({express,pool,bootstrapToken:"unused"});
+  const route=express.routes.find(item=>item.method==="POST"&&item.path==="/field-reports");
+  const req={body:{
+    category:"Event update",lga:"Ibadan North",ward:"Ward 1",
+    description:"A sufficiently detailed observation with source context.",
+    sourceUrl:"https://example.org/report",accuracyConfirmed:true
+  },workforceUser:{id:4,displayName:"Field Specialist",role:"specialist"}};
+  const res=response();
+  await route.handlers[0](req,res,error=>{throw error;});
+  assert.equal(res.statusCode,201);
+  assert.equal(res.body.item.id,22);
+  assert.equal(res.body.item.submittedBy,"Field Specialist");
+  assert.equal(statements.some(sql=>sql.includes("INSERT INTO workforce_field_reports")),true);
+  assert.equal(statements.some(sql=>sql.includes("INSERT INTO workforce_audit_events")),true);
+});
