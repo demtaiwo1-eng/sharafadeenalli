@@ -53,6 +53,12 @@ function xmlValue(block, names) {
 function exactAnchor(text, context = "") { return matchMonitoringScope(text, context).matched; }
 
 const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
+function hasOyoGeographicEvidence(text) {
+  const value=String(text||"");
+  const explicitOyoPlace=/\\b(?:Oyo(?:\\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\\s+Ire|Ona\\s+Ara)\\b/i.test(value);
+  const roadNameOnly=/\\bLagos[-\\s]+Ibadan\\s+Expressway\\b/i.test(value)&&!explicitOyoPlace;
+  return !roadNameOnly&&OYO_LOCAL_RELEVANCE.test(value);
+}
 function isOyoNewsItem(text, feedUrl) {
   const value=String(text || "");
   let host = "";
@@ -65,7 +71,7 @@ function isOyoNewsItem(text, feedUrl) {
 }
 function isOyoSocialItem(text) {
   const value=String(text || "");
-  const localContext=OYO_LOCAL_RELEVANCE.test(value);
+  const localContext=hasOyoGeographicEvidence(value);
   const namedSubject=exactAnchor(value);
   const roadNameOnly=/\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value) &&
     !/\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
@@ -272,7 +278,7 @@ async function facebook(oauthAccessToken, credentials={}) {
           const scopeMatch=matchMonitoringScope(text);
           const identityMatch=matchSubject(page.name).matched;
           if(!scopeMatch.matched && !identityMatch) continue;
-          const oyoContext=OYO_LOCAL_RELEVANCE.test(text);
+          const oyoContext=hasOyoGeographicEvidence(text);
           if(!post.permalink_url || !post.created_time) continue;
           diagnostics.postsCollected++;
           if(oyoContext) diagnostics.postsMatchingOyo++;
