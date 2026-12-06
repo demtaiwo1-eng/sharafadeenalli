@@ -45,7 +45,7 @@ function cleanHtml(value = "") {
 }
 function xmlValue(block, names) {
   for (const name of names) {
-    const match = block.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
+    const match = block.match(new RegExp("<" + name + "(?:\s[^>]*)?>([\s\\S]*?)</" + name + ">", "i"));
     if (match) return cleanHtml(match[1].replace(/^<!\[CDATA\[|\]\]>$/g,""));
   }
   return "";
@@ -55,8 +55,8 @@ function exactAnchor(text, context = "") { return matchMonitoringScope(text, con
 const OYO_LOCAL_RELEVANCE = /(^|[^\p{L}\p{N}_])#?oyo(?:\s+state)?(?![\p{L}\p{N}_])|\b(?:Ibadan|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara|Oyo\s+(?:North|South|Central|East|West))\b/i;
 function hasOyoGeographicEvidence(text) {
   const value=String(text||"");
-  const explicitOyoPlace=/\\b(?:Oyo(?:\\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\\s+Ire|Ona\\s+Ara)\\b/i.test(value);
-  const roadNameOnly=/\\bLagos[-\\s]+Ibadan\\s+Expressway\\b/i.test(value)&&!explicitOyoPlace;
+  const explicitOyoPlace=/\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(value);
+  const roadNameOnly=/\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(value)&&!explicitOyoPlace;
   return !roadNameOnly&&OYO_LOCAL_RELEVANCE.test(value);
 }
 function isOyoNewsItem(text, feedUrl) {
