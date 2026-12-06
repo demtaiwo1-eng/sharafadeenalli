@@ -23,7 +23,7 @@ const INTEGRATIONS = [
 function isConfigured(id, env) {
   const item = INTEGRATIONS.find(entry => entry.id === id);
   if (!item) return false;
-  if (item.auth === "public_api") return true;
+  if (item.auth === "public_api") return COLLECTOR_STATUS[id] === "implemented";
   if (id === "whatsapp") return Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_WEBHOOK_VERIFY_TOKEN && env.WHATSAPP_BUSINESS_ACCOUNT_ID && env.WHATSAPP_PHONE_NUMBER_ID && (env.WHATSAPP_ACCESS_TOKEN || env.META_SYSTEM_USER_TOKEN));
   if (id === "youtube") return Boolean(env.YOUTUBE_API_KEY || (env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET));
   if (id === "telegram") return Boolean(env.TELEGRAM_BOT_TOKEN || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
@@ -66,7 +66,8 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
     const hasRefreshToken = Boolean(oauth?.refreshTokenPresent);
     const expiresAt = oauth?.expiresAt ? new Date(oauth.expiresAt).getTime() : null;
     const tokenExpired = Boolean(expiresAt && expiresAt <= Date.now());
-    const configured = configuredFromEnv || hasOauthToken;
+    const collectorStatus = COLLECTOR_STATUS[item.id] || "not_verified";
+    const configured = item.auth === "public_api" ? collectorStatus === "implemented" : configuredFromEnv || hasOauthToken;
     const configurationStatus = item.auth === "public_api"
       ? "no_credentials_required"
       : hasOauthToken ? "oauth_account_present"
@@ -92,12 +93,13 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
       connectionStatus = "not_configured";
     }
     const connected = ["connected", "partial_access", "public_access_validated"].includes(connectionStatus);
-    const lastCollection = run ? {
-      status: run.status,
-      startedAt: run.startedAt,
-      postsSeen: Number(run.postsSeen || 0),
-      repliesSeen: Number(run.repliesSeen || 0),
-      errorsCount: Number(run.errorsCount || 0)
+    const lastCollectionSource = run || (item.id === "bluesky" ? runtime.blueskyLiveSearch : null);
+    const lastCollection = lastCollectionSource ? {
+      status: lastCollectionSource.status,
+      startedAt: lastCollectionSource.startedAt || lastCollectionSource.lastCheckedAt || null,
+      postsSeen: Number(lastCollectionSource.postsSeen ?? lastCollectionSource.postsReturned ?? 0),
+      repliesSeen: Number(lastCollectionSource.repliesSeen || 0),
+      errorsCount: Number(lastCollectionSource.errorsCount || (lastCollectionSource.error ? 1 : 0))
     } : null;
     return {
       ...item,
@@ -105,7 +107,7 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
       requiredEnvironment: requiredEnv,
       configurationStatus,
       connectionStatus,
-      collectorStatus: COLLECTOR_STATUS[item.id] || "not_verified",
+      collectorStatus,
       connected,
       lastCollection,
       statusMeaning: "Connection state is based on persisted OAuth tokens and the latest recorded collector run. A connected source does not imply exhaustive platform coverage or access to private content."
