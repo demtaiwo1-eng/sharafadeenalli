@@ -58,7 +58,7 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
   const runs = runtime.collectionRuns || {};
   const oauthConnections = runtime.oauthConnections || {};
   return INTEGRATIONS.map(({ env: requiredEnv, ...item }) => {
-    const oauthProvider = item.id === "youtube" ? "youtube" : item.id;
+    const oauthProvider = item.id === "youtube" ? "google" : item.id;
     const oauth = oauthConnections[oauthProvider] || null;
     const run = runs[item.id] || null;
     const configuredFromEnv = isConfigured(item.id, env);
