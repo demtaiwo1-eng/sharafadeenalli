@@ -16,13 +16,14 @@ const { createPresenceEvidenceBridgeRouter } = require("./analytics/presence-evi
 const { buildGeographyCoverage } = require("./monitoring/geography");
 const { createMonitoringUrlRouter } = require("./monitoring/url-submissions");
 const { createWorkforceRouter } = require("./workforce/router");
+const { secureDatabaseUrl } = require("./config/database-url");
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
 const adminToken = process.env.ADMIN_API_TOKEN;
 const origins = (process.env.CORS_ORIGIN || "").split(",").map(v => v.trim()).filter(Boolean);
 const pool = process.env.DATABASE_URL ? new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: secureDatabaseUrl(process.env.DATABASE_URL, process.env.PGSSLMODE),
   ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: true },
   max: Number(process.env.PG_POOL_MAX || 10),
   idleTimeoutMillis: 30000,
