@@ -8,7 +8,7 @@ const MONITORING_SCOPE = Object.freeze({
   anchor: {
     name: "Sarafadeen Alli",
     roleLabel: "Public-figure monitoring anchor",
-    matchingTerms: ["Sarafadeen Alli", "Sarafadeen", "Senator Sarafadeen Alli", "Sen. Sarafadeen Alli", "#Sarafadeen", "#SarafadeenAlli"],
+    matchingTerms: ["Sarafadeen Alli", "Sarafadeen", "Senator Sarafadeen Alli", "Sen. Sarafadeen Alli", "#Sarafadeen", "#SarafadeenAlli", "#Sharafadeen", "#SharafadeenAlli", "#Alli", "#Oyo", "#AlliOyo", "#SarafadeenOyo", "#SarafadeenAlliOyo"],
     note: "The anchor is a discovery and context reference, not an assumption of endorsement or a conclusion about any person."
   },
   issueAreas: [

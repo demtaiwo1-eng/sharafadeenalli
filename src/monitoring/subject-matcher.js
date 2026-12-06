@@ -8,8 +8,9 @@ const SURNAME_VARIANTS = ["alli", "ali", "ally", "allli", "alii"];
 const TITLE_TERMS = new Set(["senator", "sen", "distinguished", "hon", "honourable"]);
 const OYO_TERMS = new Set([
   "oyo", "ibadan", "ogbomosho", "ogbomoso", "iseyin", "saki",
-  "ibarapa", "ogun", "akinyele", "egbeda", "oluyole", "lagelu",
-  "afijio", "atiba", "atisbo", "irepo", "orelope"
+  "ibarapa", "akinyele", "egbeda", "oluyole", "lagelu", "afijio",
+  "atiba", "atisbo", "irepo", "orelope", "ido", "iwajowa", "kajola",
+  "itesiwaju", "irepo", "oriire", "surulere", "onaara", "ogooluwa", "atiba"
 ]);
 
 function normalize(value) {
@@ -48,7 +49,12 @@ function firstNameMatch(token) {
 function generateSearchQueries() {
   const combined = FIRST_NAME_VARIANTS.flatMap(first => SURNAME_VARIANTS.map(last => '"' + first + " " + last + '"'));
   const firstNames = [...new Set(FIRST_NAME_VARIANTS)];
-  return [...new Set([...combined, ...firstNames, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"'])];
+  const publicHashtags = [
+    "#sarafadeen", "#sarafadeenalli", "#sharafadeen", "#sharafadeenalli",
+    "#oyo", "#sarafadeen #oyo", "#sarafadeenalli #oyo",
+    "#sharafadeen #oyo", "#sharafadeenalli #oyo", "#alli #oyo"
+  ];
+  return [...new Set([...combined, ...firstNames, ...SURNAME_VARIANTS, '"senator alli"', '"senator ali"', ...publicHashtags])];
 }
 function matchSubject(text, context = "") {
   const content = String(text || "");
@@ -86,4 +92,20 @@ function matchSubject(text, context = "") {
   return { matched: false, confidence: 0, matchType: "no_name_match" };
 }
 
-module.exports = { FIRST_NAME_VARIANTS, SURNAME_VARIANTS, generateSearchQueries, matchSubject, editDistance, normalize };
+function matchOyoPublicDiscourse(text, context = "") {
+  const content=String(text||"")+" "+String(context||"");
+  const oyoTag=/(^|[^\p{L}\p{N}_])#oyo(?![\p{L}\p{N}_])/iu.test(content);
+  if(oyoTag)return {matched:true,confidence:0.9,matchType:"oyo_hashtag",scopeType:"oyo_public_discourse",oyoTerm:"#oyo"};
+  const localTokens=tokens(content);
+  const place=localTokens.find(token=>OYO_TERMS.has(token));
+  if(place)return {matched:true,confidence:0.78,matchType:"oyo_geographic_context",scopeType:"oyo_public_discourse",oyoTerm:place};
+  return {matched:false,confidence:0,matchType:"no_oyo_context",scopeType:null};
+}
+function matchMonitoringScope(text, context = "") {
+  const subject=matchSubject(text,context);
+  if(subject.matched&&subject.confidence>=0.78)return {...subject,scopeType:"candidate"};
+  const oyo=matchOyoPublicDiscourse(text,context);
+  if(oyo.matched)return oyo;
+  return {matched:false,confidence:0,matchType:"no_relevant_scope",scopeType:null};
+}
+module.exports = { FIRST_NAME_VARIANTS, SURNAME_VARIANTS, generateSearchQueries, matchSubject, matchOyoPublicDiscourse, matchMonitoringScope, editDistance, normalize };
