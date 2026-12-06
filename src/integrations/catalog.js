@@ -92,7 +92,7 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
     } else {
       connectionStatus = "not_configured";
     }
-    const connected = ["connected", "partial_access", "public_access_validated"].includes(connectionStatus);
+    const connected = ["connected", "partial_access", "public_access_validated", "public_access_partial"].includes(connectionStatus);
     const lastCollectionSource = run || (item.id === "bluesky" ? runtime.blueskyLiveSearch : null);
     const lastCollection = lastCollectionSource ? {
       status: lastCollectionSource.status,
