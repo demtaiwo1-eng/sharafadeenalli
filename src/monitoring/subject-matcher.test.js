@@ -44,6 +44,8 @@ test("accepts explicit Oyo hashtag and local-area public discourse",()=>{
   assert.equal(matchMonitoringScope("Community update #oyo").matchType,"oyo_hashtag");
   assert.equal(matchMonitoringScope("Road repairs reported in Ibadan North").scopeType,"oyo_public_discourse");
   assert.equal(matchMonitoringScope("Senator Sarafadeen Alli visits Ogbomoso").scopeType,"candidate");
+  assert.equal(matchMonitoringScope("A public update #sarafadeen").scopeType,"candidate");
+  assert.equal(matchMonitoringScope("#sharafadeenalli").matchType,"candidate_hashtag");
 });
 
 test("rejects unrelated posts and weak first-name-only matches from the monitoring sample",()=>{
@@ -52,4 +54,5 @@ test("rejects unrelated posts and weak first-name-only matches from the monitori
   assert.equal(matchMonitoringScope("Sharfadeen speaks in Lagos").matched,false);
   assert.equal(matchMonitoringScope("A footballer named Ali scores in Lagos").matched,false);
   assert.equal(matchMonitoringScope("Ogun State policy announcement").matched,false);
+  assert.equal(matchMonitoringScope("#Alli roadworks on Lagos-Ibadan Expressway").matched,false);
 });

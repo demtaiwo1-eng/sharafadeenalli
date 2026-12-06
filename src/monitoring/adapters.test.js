@@ -95,16 +95,17 @@ test("Meta adapters collect Oyo-relevant Facebook Page posts and linked Instagra
 
   const facebook = await runAdapter("facebook", { accessToken: "user-token" });
   const instagram = await runAdapter("instagram", { accessToken: "user-token" });
-  assert.equal(facebook.posts.length, 0);
+  assert.equal(facebook.posts.length, 1);
   assert.equal(facebook.diagnostics.apiPostsReturned, 2);
-  assert.equal(facebook.diagnostics.postsCollected, 0);
+  assert.equal(facebook.diagnostics.postsCollected, 1);
+  assert.equal(facebook.diagnostics.postsMatchingOyo, 1);
   assert.equal(facebook.diagnostics.postsOutsideOyoContext, 0);
   
   assert.equal(facebook.diagnostics.identityValidated, true);
   assert.equal(facebook.diagnostics.pagesFound, 1);
   assert.equal(facebook.diagnostics.apiPostsReturned, 2);
   assert.deepEqual(facebook.diagnostics.missingPermissions, []);
-  assert.equal(instagram.posts.length, 0);
+  assert.equal(instagram.posts.length, 1);
   
   assert.equal(instagram.diagnostics.mediaCollected, 2);
   assert.equal(instagram.diagnostics.mediaOutsideOyoContext, 1);
@@ -143,10 +144,10 @@ test("Meta relevance accepts Oyo hashtags and local context without generic Alli
   };
   const fb = await runAdapter("facebook", { accessToken:"user-token" });
   const ig = await runAdapter("instagram", { accessToken:"user-token" });
-  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-name"]);
-  assert.deepEqual(ig.posts.map(post=>post.id), []);
-  assert.equal(fb.diagnostics.postsMatchingOyo, 1);
-  assert.equal(fb.diagnostics.postsOutsideOyoContext, 0);
+  assert.deepEqual(fb.posts.map(post=>post.id), ["fb-oyo","fb-alli","fb-name"]);
+  assert.deepEqual(ig.posts.map(post=>post.id), ["ig-oyo"]);
+  assert.equal(fb.diagnostics.postsMatchingOyo, 2);
+  assert.equal(fb.diagnostics.postsOutsideOyoContext, 1);
   assert.equal(ig.diagnostics.mediaMatchingOyo, 1);
   assert.equal(ig.diagnostics.mediaOutsideOyoContext, 1);
 });
@@ -439,4 +440,27 @@ test("Bluesky authenticated search returns subject-matched posts with canonical 
   assert.match(result.posts[0].text, /Sharafadeen Alli/);
 });
 
+});
+
+test("Mastodon scans Oyo and candidate hashtags and excludes unrelated Alli posts",async(t)=>{
+  const originalFetch=global.fetch;
+  const originalInstance=process.env.MASTODON_INSTANCE_URL;
+  t.after(()=>{
+    global.fetch=originalFetch;
+    if(originalInstance===undefined)delete process.env.MASTODON_INSTANCE_URL;
+    else process.env.MASTODON_INSTANCE_URL=originalInstance;
+  });
+  process.env.MASTODON_INSTANCE_URL="https://mastodon.example";
+  const status=(id,content)=>({id,content:"<p>"+content+"</p>",url:"https://mastodon.example/@public/"+id,account:{acct:"public"},created_at:"2026-12-02T10:00:00.000Z"});
+  global.fetch=async input=>{
+    const url=new URL(String(input));
+    const tag=url.pathname.split("/").pop();
+    const data=tag==="oyo"?[status("m-oyo","#Oyo community service update")]
+      :tag==="sarafadeen"?[status("m-candidate","#Sarafadeen public statement")]
+      :tag==="alli"?[status("m-noise","#Alli fashion trends"),status("m-alli-oyo","#Alli #Oyo public discussion")]
+      :[];
+    return new Response(JSON.stringify(data),{status:200,headers:{"content-type":"application/json"}});
+  };
+  const result=await runAdapter("mastodon");
+  assert.deepEqual(result.posts.map(post=>post.id).sort(),["m-alli-oyo","m-candidate","m-oyo"]);
 });

@@ -58,6 +58,12 @@ function generateSearchQueries() {
 }
 function matchSubject(text, context = "") {
   const content = String(text || "");
+  const candidateTag=content.match(/(^|[^\p{L}\p{N}_])#(sarafadeen|sharafadeen)(alli)?(?![\p{L}\p{N}_])/iu);
+  if(candidateTag)return {
+    matched:true,confidence:0.96,matchType:"candidate_hashtag",
+    firstNameVariant:candidateTag[2].toLowerCase(),
+    surname:candidateTag[3]?"alli":null
+  };
   const allTokens = tokens(content + " " + context);
   const firstHits = [];
   const surnameHits = [];
@@ -96,6 +102,9 @@ function matchOyoPublicDiscourse(text, context = "") {
   const content=String(text||"")+" "+String(context||"");
   const oyoTag=/(^|[^\p{L}\p{N}_])#oyo(?![\p{L}\p{N}_])/iu.test(content);
   if(oyoTag)return {matched:true,confidence:0.9,matchType:"oyo_hashtag",scopeType:"oyo_public_discourse",oyoTerm:"#oyo"};
+  const explicitOyoPlace=/\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(content);
+  const roadNameOnly=/\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(content)&&!explicitOyoPlace;
+  if(roadNameOnly)return {matched:false,confidence:0,matchType:"road_name_only",scopeType:null};
   const localTokens=tokens(content);
   const place=localTokens.find(token=>OYO_TERMS.has(token));
   if(place)return {matched:true,confidence:0.78,matchType:"oyo_geographic_context",scopeType:"oyo_public_discourse",oyoTerm:place};
