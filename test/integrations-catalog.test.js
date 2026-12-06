@@ -66,7 +66,7 @@ test("integration catalogue reflects persisted OAuth and live collector evidence
     oauthConnections:{
       facebook:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:null},
       instagram:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:null},
-      youtube:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:"2026-12-01T00:00:00.000Z"}
+      google:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:"2026-12-01T00:00:00.000Z"}
     },
     collectionRuns:{
       facebook:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:16,repliesSeen:0,errorsCount:0},
