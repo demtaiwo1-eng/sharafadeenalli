@@ -137,7 +137,7 @@ Optional provider app credentials (set only in Render's private environment sett
 - LinkedIn: `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`.
 - Mastodon: `MASTODON_OAUTH_CLIENT_ID`, `MASTODON_OAUTH_CLIENT_SECRET`.
 
-OAuth client registrations and permission approval are required for X, Reddit, YouTube and Meta; the application does not create those registrations automatically. Use free developer registrations and free API entitlements; X read access may require a paid tier, and no paid plan should be activated without approval. Bluesky public AppView search and Mastodon public hashtag timelines do not require account credentials. A successful OAuth sign-in confirms account authorization, not permission to collect every post or reply. Catalogue entries without a working server-side collector are not active integrations.
+OAuth client registrations and permission approval are required for X, Reddit, YouTube and Meta; the application does not create those registrations automatically. Use free developer registrations and free API entitlements; X read access may require a paid tier, and no paid plan should be activated without approval. Bluesky public search and Mastodon public hashtag timelines do not require account credentials. A successful OAuth sign-in confirms account authorization, not permission to collect every post or reply. Catalogue entries without a working server-side collector are not active integrations.
 
 Endpoints:
 - `GET /v1/auth/readiness` — public boolean-only OAuth setup check; never returns secret values.
