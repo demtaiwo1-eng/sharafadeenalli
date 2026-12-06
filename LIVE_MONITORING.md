@@ -2,7 +2,7 @@
 
 ## Rapid search loop
 
-The API runs a lightweight Bluesky search adapter using the unauthenticated public AppView; no Bluesky account password or API secret is required. It rotates through candidate-name variants and public Oyo discovery tags, including `#sarafadeen`, `#sarafadeenalli`, `#sharafadeen`, `#sharafadeenalli`, `#oyo` and relevant combinations. The scope matcher separates high-confidence candidate mentions from Oyo public-discourse matches and rejects weak first-name-only matches before they enter the monitoring sample. It de-duplicates public posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers. Without those credentials, the scanner remains dormant and reports `not_configured`; it does not retry anonymous search requests that may be rejected.
+The API runs a lightweight Bluesky search adapter using the unauthenticated public search endpoint at `api.bsky.app`; no Bluesky account password or API secret is required. It rotates through candidate-name variants and public Oyo discovery tags, including `#sarafadeen`, `#sarafadeenalli`, `#sharafadeen`, `#sharafadeenalli`, `#oyo` and relevant combinations. The scope matcher separates high-confidence candidate mentions from Oyo public-discourse matches and rejects weak first-name-only matches before they enter the monitoring sample. It de-duplicates public posts in the existing `social_posts` table, indexes terms and notifies existing push subscribers. Without those credentials, the scanner remains dormant and reports `not_configured`; it does not retry anonymous search requests that may be rejected.
 
 - Status: `GET /v1/monitoring/live-search-status`
 - Stored feed: `GET /v1/monitoring/collected`
