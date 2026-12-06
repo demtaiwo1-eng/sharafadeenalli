@@ -72,7 +72,7 @@ Use public and authorised sources only. Preserve the original source URL and dat
 
 The API has optional, permission-scoped collectors for:
 - GDELT DOC 2.0 public news search (free, no API key; compact rolling seven-day query, up to 75 article metadata records, no comments/replies).
-- Unauthenticated Bluesky public AppView search for candidate/Oyo hashtags (public posts only; no account password required).
+- Unauthenticated public Bluesky search API (`api.bsky.app`) for candidate/Oyo hashtags (public posts only; no account password required).
 - X recent search when an eligible bearer token is configured.
 - Reddit OAuth search and provider-returned nested comment trees.
 - YouTube Data API video search and available top-level/reply comments.
