@@ -586,7 +586,7 @@ async function bluesky() {
   const query=BLUESKY_SEARCH_TERMS[blueskySearchTurn++ % BLUESKY_SEARCH_TERMS.length];
   const url="https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
     encodeURIComponent(query)+"&sort=latest&limit=100";
-  const data=await fetchJson(url,{headers:{Accept:"application/json"},timeoutMs:12000});
+  const data=await fetchJson(url,{headers:{Accept:"application/json","User-Agent":"CampTechOyoMonitor/1.0"},timeoutMs:12000});
   const posts=[];
   for(const view of (data.posts||[])){
     const record=view.record||{};
