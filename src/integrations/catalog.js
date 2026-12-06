@@ -2,10 +2,10 @@ const INTEGRATIONS = [
   { id: "x", name: "X", kind: "social", auth: "bearer", env: ["X_BEARER_TOKEN"], capabilities: ["keyword_search", "hashtag_search", "posts", "replies", "conversation_threads"], access: "Developer app and an access tier with the required search and conversation endpoints", docs: "https://docs.x.com/" },
   { id: "bluesky", name: "Bluesky", kind: "social", auth: "public_api", env: [], capabilities: ["keyword_search", "hashtag_search", "posts"], access: "Unauthenticated public search API at api.bsky.app; limited to public posts indexed and returned by Bluesky", docs: "https://docs.bsky.app/" },
   { id: "reddit", name: "Reddit", kind: "social", auth: "oauth", env: ["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USER_AGENT", "REDDIT_REFRESH_TOKEN"], capabilities: ["keyword_search", "subreddit_search", "posts", "comments", "nested_comment_trees"], access: "Registered OAuth application; commercial and research use must follow Reddit Data API terms", docs: "https://www.reddit.com/dev/api/" },
-  { id: "youtube", name: "YouTube", kind: "social", auth: "api_key_or_oauth", env: ["YOUTUBE_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"], capabilities: ["video_search", "channels", "videos", "comments", "comment_replies"], access: "Google Cloud project, enabled YouTube Data API and quota; OAuth for user-authorised operations", docs: "https://developers.google.com/youtube/v3" },
-  { id: "facebook", name: "Facebook", kind: "social", auth: "oauth", env: ["META_APP_ID", "META_APP_SECRET", "FACEBOOK_ACCESS_TOKEN"], capabilities: ["eligible_page_posts", "page_comments", "page_replies"], access: "Meta app, Page access and permissions; App Review/business verification may be required", docs: "https://developers.facebook.com/docs/graph-api/" },
+  { id: "youtube", name: "YouTube", kind: "social", auth: "api_key_or_oauth", env: ["YOUTUBE_API_KEY", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"], capabilities: ["video_search", "channels", "videos", "comments", "comment_replies"], access: "Set YOUTUBE_API_KEY or configure the Google OAuth client pair and connect an account. YouTube Data API quota and scopes apply", docs: "https://developers.google.com/youtube/v3" },
+  { id: "facebook", name: "Facebook", kind: "social", auth: "oauth", env: ["META_APP_ID", "META_APP_SECRET"], capabilities: ["eligible_page_posts", "page_comments", "page_replies"], access: "Meta app, Page access and permissions; App Review/business verification may be required", docs: "https://developers.facebook.com/docs/graph-api/" },
   { id: "whatsapp", name: "WhatsApp Business", kind: "business_messaging", auth: "meta_system_user", env: ["META_APP_ID", "META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "WHATSAPP_BUSINESS_ACCOUNT_ID", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN"], capabilities: ["cloud_api_inbound_messages", "delivery_status_webhooks", "approved_templates", "opt_in_guarded_replies", "private_team_inbox"], access: "One CampTech WABA; Meta business verification, app review/Advanced Access and assigned System User assets are required for production use", docs: "https://developers.facebook.com/docs/whatsapp/cloud-api/" },
-  { id: "instagram", name: "Instagram", kind: "social", auth: "oauth", env: ["META_APP_ID", "META_APP_SECRET", "INSTAGRAM_ACCESS_TOKEN"], capabilities: ["eligible_professional_media", "hashtags_where_supported", "comments", "comment_replies"], access: "Eligible professional account, Meta app and approved permissions; not unrestricted search of all personal accounts", docs: "https://developers.facebook.com/docs/instagram-platform/" },
+  { id: "instagram", name: "Instagram", kind: "social", auth: "oauth", env: ["META_APP_ID", "META_APP_SECRET"], capabilities: ["eligible_professional_media", "hashtags_where_supported", "comments", "comment_replies"], access: "Eligible professional account, Meta app and approved permissions; not unrestricted search of all personal accounts", docs: "https://developers.facebook.com/docs/instagram-platform/" },
   { id: "threads", name: "Threads", kind: "social", auth: "oauth", env: ["THREADS_APP_ID", "THREADS_APP_SECRET", "THREADS_ACCESS_TOKEN"], capabilities: ["supported_public_post_search", "posts", "replies"], access: "Meta developer app and supported Threads permissions/endpoints", docs: "https://developers.facebook.com/docs/threads/" },
   { id: "tiktok", name: "TikTok", kind: "social", auth: "oauth_or_research_approval", env: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_ACCESS_TOKEN"], capabilities: ["authorised_video_search", "videos", "comments_where_permitted"], access: "Product-specific approval; Research API eligibility is restricted and is not general-purpose public firehose access", docs: "https://developers.tiktok.com/" },
   { id: "linkedin", name: "LinkedIn", kind: "social", auth: "oauth", env: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET", "LINKEDIN_ACCESS_TOKEN"], capabilities: ["authorised_member_content", "organisation_posts", "eligible_comments"], access: "Approved LinkedIn products and scopes; access to member/organisation content is permission-limited", docs: "https://learn.microsoft.com/linkedin/" },
@@ -23,12 +23,11 @@ const INTEGRATIONS = [
 function isConfigured(id, env) {
   const item = INTEGRATIONS.find(entry => entry.id === id);
   if (!item) return false;
-  if (id === "bluesky") return Boolean(env.BLUESKY_HANDLE && env.BLUESKY_APP_PASSWORD);
+  if (item.auth === "public_api") return true;
   if (id === "whatsapp") return Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_WEBHOOK_VERIFY_TOKEN && env.WHATSAPP_BUSINESS_ACCOUNT_ID && env.WHATSAPP_PHONE_NUMBER_ID && (env.WHATSAPP_ACCESS_TOKEN || env.META_SYSTEM_USER_TOKEN));
-  if (id === "youtube") return Boolean(env.YOUTUBE_API_KEY || (env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET && env.YOUTUBE_REFRESH_TOKEN));
+  if (id === "youtube") return Boolean(env.YOUTUBE_API_KEY || (env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET));
   if (id === "telegram") return Boolean(env.TELEGRAM_BOT_TOKEN || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
   if (id === "government_open_data") return Boolean(env.GOVERNMENT_DATA_API_KEY || env.INEC_API_BASE_URL);
-  if (item.auth === "public_api" || item.auth === "unavailable_without_official_api") return false;
   if (item.auth === "rss") return item.env.some(key => Boolean(env[key]));
   return item.env.length > 0 && item.env.every(key => Boolean(env[key]));
 }
@@ -55,27 +54,62 @@ const COLLECTOR_STATUS = Object.freeze({
   hacker_news: "not_implemented"
 });
 
-function getIntegrationCatalog(env = process.env) {
+function getIntegrationCatalog(env = process.env, runtime = {}) {
+  const runs = runtime.collectionRuns || {};
+  const oauthConnections = runtime.oauthConnections || {};
   return INTEGRATIONS.map(({ env: requiredEnv, ...item }) => {
-    const configured = isConfigured(item.id, env);
-    const collectorStatus = COLLECTOR_STATUS[item.id] || "not_verified";
+    const oauthProvider = item.id === "youtube" ? "youtube" : item.id;
+    const oauth = oauthConnections[oauthProvider] || null;
+    const run = runs[item.id] || null;
+    const configuredFromEnv = isConfigured(item.id, env);
+    const hasOauthToken = Boolean(oauth?.accessTokenPresent);
+    const hasRefreshToken = Boolean(oauth?.refreshTokenPresent);
+    const expiresAt = oauth?.expiresAt ? new Date(oauth.expiresAt).getTime() : null;
+    const tokenExpired = Boolean(expiresAt && expiresAt <= Date.now());
+    const configured = configuredFromEnv || hasOauthToken;
     const configurationStatus = item.auth === "public_api"
       ? "no_credentials_required"
-      : configured ? "credentials_present" : "missing_credentials";
-    const connectionStatus = item.auth === "public_api"
-      ? "public_access_not_tested"
-      : configured ? "credentials_present_not_validated" : "not_configured";
+      : hasOauthToken ? "oauth_account_present"
+      : configuredFromEnv ? "credentials_present" : "missing_credentials";
+    let connectionStatus;
+    if (item.auth === "public_api") {
+      const publicRun = item.id === "bluesky" ? runtime.blueskyLiveSearch : run;
+      if (publicRun?.status === "succeeded") connectionStatus = "public_access_validated";
+      else if (publicRun?.status === "partial") connectionStatus = "public_access_partial";
+      else if (["failed", "rate_limited"].includes(publicRun?.status)) connectionStatus = "provider_unavailable";
+      else connectionStatus = "public_access_not_tested";
+    } else if (hasOauthToken) {
+      if (tokenExpired && !hasRefreshToken) connectionStatus = "reauthorization_required";
+      else if (run?.status === "partial") connectionStatus = "partial_access";
+      else if (run?.status === "succeeded") connectionStatus = "connected";
+      else if (["failed", "rate_limited"].includes(run?.status)) connectionStatus = "provider_unavailable";
+      else connectionStatus = "oauth_token_present_not_tested";
+    } else if (run?.status === "succeeded") {
+      connectionStatus = "connected";
+    } else if (configuredFromEnv) {
+      connectionStatus = "credentials_present_not_validated";
+    } else {
+      connectionStatus = "not_configured";
+    }
+    const connected = ["connected", "partial_access", "public_access_validated"].includes(connectionStatus);
+    const lastCollection = run ? {
+      status: run.status,
+      startedAt: run.startedAt,
+      postsSeen: Number(run.postsSeen || 0),
+      repliesSeen: Number(run.repliesSeen || 0),
+      errorsCount: Number(run.errorsCount || 0)
+    } : null;
     return {
       ...item,
       configured,
       requiredEnvironment: requiredEnv,
       configurationStatus,
       connectionStatus,
-      collectorStatus,
-      connected: false,
-      statusMeaning: "Credential presence and collector implementation are separate from live provider authentication and permission validation. No provider is labelled connected by this catalogue alone."
+      collectorStatus: COLLECTOR_STATUS[item.id] || "not_verified",
+      connected,
+      lastCollection,
+      statusMeaning: "Connection state is based on persisted OAuth tokens and the latest recorded collector run. A connected source does not imply exhaustive platform coverage or access to private content."
     };
   });
 }
-
 module.exports = { getIntegrationCatalog };
