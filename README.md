@@ -45,7 +45,7 @@ The website now includes an API Connections picker where an administrator can se
 `npm run migrate` applies `migrations/001_initial.sql`. It creates public update and project tables with indexes. No production data is seeded.
 
 ## Important limitations before public launch
-- Field reports currently save as drafts in the submitting browser only. They are not uploaded or shared. A proper authenticated submission workflow, roles, moderation and audit log must be added before enabling server-side field submissions.
+- The public Field Report form keeps offline drafts on the current device only. Official field reports are submitted through the authenticated Workforce Centre, persisted in `workforce_field_reports`, attributed to the signed-in team member, independently reviewed and recorded in the audit trail.
 - Admin token ingestion is a bootstrap mechanism, not a complete staff identity system. Replace it with managed authentication, roles, rotation and audit records before multiple staff use it.
 - The included in-process rate limiter is per API instance. Use a shared edge/WAF or distributed limiter for multi-instance production.
 - Add queue-backed source collection, observability, backups/PITR, automated tests, security review and load testing before production scale.
