@@ -6,7 +6,7 @@ This framework describes what is present in accessible public reporting and plat
 
 ## Monitoring inclusion and confidence
 
-The aggregate monitoring sample includes high-confidence candidate references (full-name matches, explicit candidate hashtags and strong first-name-plus-Oyo context) and public Oyo-discourse matches (the `#oyo` hashtag or recognised Oyo place names). Weak first-name-only matches, unrelated platform posts and records that cannot be tied to either monitoring scope are excluded from analytics. Inclusion is not verification: records remain leads until a human checks the source and context. Candidate references without explicit Oyo evidence remain geographically unconfirmed and are labelled accordingly.
+The aggregate monitoring sample includes high-confidence candidate references (full-name matches, explicit candidate hashtags and strong first-name-plus-Oyo context) and public Oyo-discourse matches (explicit Oyo State/government references, recognised local place names, `#oyo` accompanied by local geographic context, or the specific `#alli #oyo` pair). A standalone `#oyo` tag is insufficient because it can appear in unrelated national posts. Weak first-name-only matches, unrelated platform posts and records that cannot be tied to either monitoring scope are excluded from analytics. Inclusion is not verification: records remain leads until a human checks the source and context. Candidate references without explicit Oyo evidence remain geographically unconfirmed and are labelled accordingly.
 
 ## Measurement families
 
