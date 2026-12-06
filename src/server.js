@@ -35,7 +35,7 @@ app.use(helmet());
 app.use(cors({ origin(origin, cb) {
   if (!origin || origins.includes(origin)) return cb(null, true);
   return cb(new Error("Origin not allowed"));
-}, methods: ["GET", "POST", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] }));
+}, methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] }));
 app.use(express.json({ limit: "64kb", verify(req, res, buffer) { req.rawBody = Buffer.from(buffer); } }));
 app.use("/v1", rateLimit({ windowMs: 60000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
 
