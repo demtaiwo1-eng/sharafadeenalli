@@ -56,3 +56,41 @@ test("Bluesky and Mastodon public collectors do not require account credentials"
     assert.equal(provider.collectorStatus,"implemented");
   }
 });
+
+
+test("integration catalogue reflects persisted OAuth and live collector evidence",()=>{
+  const rows=getIntegrationCatalog({
+    META_APP_ID:"app-id",META_APP_SECRET:"app-secret",
+    GOOGLE_OAUTH_CLIENT_ID:"google-client",GOOGLE_OAUTH_CLIENT_SECRET:"google-secret"
+  },{
+    oauthConnections:{
+      facebook:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:null},
+      instagram:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:null},
+      youtube:{accessTokenPresent:true,refreshTokenPresent:false,expiresAt:"2026-12-01T00:00:00.000Z"}
+    },
+    collectionRuns:{
+      facebook:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:16,repliesSeen:0,errorsCount:0},
+      instagram:{status:"partial",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:9,repliesSeen:0,errorsCount:1},
+      youtube:{status:"partial",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:0,repliesSeen:0,errorsCount:1},
+      mastodon:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:0,repliesSeen:0,errorsCount:0},
+      gdelt:{status:"failed",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:0,repliesSeen:0,errorsCount:1},
+      news_rss:{status:"succeeded",startedAt:"2026-12-06T12:00:00.000Z",postsSeen:10,repliesSeen:0,errorsCount:0}
+    },
+    blueskyLiveSearch:{status:"succeeded",lastCheckedAt:"2026-12-06T12:00:00.000Z",postsReturned:3,newPosts:1}
+  });
+  const byId=Object.fromEntries(rows.map(item=>[item.id,item]));
+  assert.equal(byId.facebook.connectionStatus,"connected");
+  assert.equal(byId.facebook.connected,true);
+  assert.equal(byId.facebook.lastCollection.postsSeen,16);
+  assert.equal(byId.instagram.connectionStatus,"partial_access");
+  assert.equal(byId.instagram.connected,true);
+  assert.equal(byId.youtube.connectionStatus,"reauthorization_required");
+  assert.equal(byId.youtube.connected,false);
+  assert.equal(byId.bluesky.connectionStatus,"public_access_validated");
+  assert.equal(byId.bluesky.lastCollection.postsSeen,3);
+  assert.equal(byId.mastodon.connectionStatus,"public_access_validated");
+  assert.equal(byId.gdelt.connectionStatus,"provider_unavailable");
+  assert.equal(byId.news_rss.connectionStatus,"connected");
+  assert.equal(byId.reddit.connectionStatus,"not_configured");
+  assert.equal(JSON.stringify(byId).includes("app-secret"),false);
+});
