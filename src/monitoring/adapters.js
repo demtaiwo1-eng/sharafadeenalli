@@ -46,7 +46,7 @@ function cleanHtml(value = "") {
 }
 function xmlValue(block, names) {
   for (const name of names) {
-    const match = block.match(new RegExp("<" + name + "(?:\s[^>]*)?>([\s\\S]*?)</" + name + ">", "i"));
+    const match = block.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
     if (match) return cleanHtml(match[1].replace(/^<!\[CDATA\[|\]\]>$/g,""));
   }
   return "";
