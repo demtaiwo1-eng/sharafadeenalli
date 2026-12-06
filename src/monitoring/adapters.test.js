@@ -441,3 +441,26 @@ test("Bluesky authenticated search returns subject-matched posts with canonical 
 });
 
 });
+
+test("Mastodon scans Oyo and candidate hashtags and excludes unrelated Alli posts",async(t)=>{
+  const originalFetch=global.fetch;
+  const originalInstance=process.env.MASTODON_INSTANCE_URL;
+  t.after(()=>{
+    global.fetch=originalFetch;
+    if(originalInstance===undefined)delete process.env.MASTODON_INSTANCE_URL;
+    else process.env.MASTODON_INSTANCE_URL=originalInstance;
+  });
+  process.env.MASTODON_INSTANCE_URL="https://mastodon.example";
+  const status=(id,content)=>({id,content:"<p>"+content+"</p>",url:"https://mastodon.example/@public/"+id,account:{acct:"public"},created_at:"2026-12-02T10:00:00.000Z"});
+  global.fetch=async input=>{
+    const url=new URL(String(input));
+    const tag=url.pathname.split("/").pop();
+    const data=tag==="oyo"?[status("m-oyo","#Oyo community service update")]
+      :tag==="sarafadeen"?[status("m-candidate","#Sarafadeen public statement")]
+      :tag==="alli"?[status("m-noise","#Alli fashion trends"),status("m-alli-oyo","#Alli #Oyo public discussion")]
+      :[];
+    return new Response(JSON.stringify(data),{status:200,headers:{"content-type":"application/json"}});
+  };
+  const result=await runAdapter("mastodon");
+  assert.deepEqual(result.posts.map(post=>post.id).sort(),["m-alli-oyo","m-candidate","m-oyo"]);
+});
