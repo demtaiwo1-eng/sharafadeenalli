@@ -41,7 +41,8 @@ try:
     driver.set_page_load_timeout(60)
     driver.get(URL)
     wait = WebDriverWait(driver, 30)
-    title = wait.until(EC.presence_of_element_located((By.ID, "presence-kpi-title")))
+    wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "[data-enter-dashboard]"))).click()
+    title = wait.until(EC.visibility_of_element_located((By.ID, "presence-kpi-title")))
     panel = driver.find_element(By.CSS_SELECTOR, ".presence-kpi-panel")
     panel_text = driver.execute_script(
         "return document.querySelector('.presence-kpi-panel').textContent"
