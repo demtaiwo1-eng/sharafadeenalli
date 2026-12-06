@@ -46,10 +46,19 @@ The website now includes an API Connections picker where an administrator can se
 
 ## Important limitations before public launch
 - The public Field Report form keeps offline drafts on the current device only. Official field reports are submitted through the authenticated Workforce Centre, persisted in `workforce_field_reports`, attributed to the signed-in team member, independently reviewed and recorded in the audit trail.
-- Admin token ingestion is a bootstrap mechanism, not a complete staff identity system. Replace it with managed authentication, roles, rotation and audit records before multiple staff use it.
+- `ADMIN_API_TOKEN` remains a server-side credential for protected ingestion and the one-time first-owner bootstrap; it is not a routine staff login. Workforce accounts use individual email/password identities, role checks, expiring sessions and audit records.
 - The included in-process rate limiter is per API instance. Use a shared edge/WAF or distributed limiter for multi-instance production.
 - Add queue-backed source collection, observability, backups/PITR, automated tests, security review and load testing before production scale.
 - No one-million-concurrent-user capacity claim is made. That requires an explicit traffic model, CDN, autoscaling, pooled database access and measured load tests.
+
+## Workforce Centre access and MFA
+
+- The private Workforce Centre is mounted at `/v1/workforce`. The first owner is created once using the existing server-side `ADMIN_API_TOKEN`; bootstrap closes after the first account is created.
+- Every workforce account must enroll a TOTP authenticator before accessing assignments, field reports, reviews or audit records. Login then requires a six-digit authenticator code or an unused recovery code.
+- Set `WORKFORCE_MFA_ENCRYPTION_KEY` in the API host's secret environment. It must be a base64-encoded 32-byte key (generate with `openssl rand -base64 32`). Never commit or share the real value.
+- Authenticator secrets are encrypted at rest with AES-256-GCM. Ten one-time recovery codes are shown once; only SHA-256 hashes are stored. Migration `013_workforce_mfa.sql` adds the MFA fields.
+- The browser holds session tokens in memory only. Sessions expire after eight hours. Team invitations are not email-delivered yet; an authorised owner/admin creates the account and shares the temporary password through a secure channel.
+- Workforce routes fail closed until MFA enrollment is complete. If the encryption key is missing or invalid, account setup is blocked rather than silently allowing password-only access.
 
 ## Data integrity and safety
 Use public and authorised sources only. Preserve the original source URL and date. Clearly distinguish reported, corroborated and verified information. Do not profile individuals' political opinions, infer voter preferences, or target political persuasion to individuals. Do not place personal secrets in source control.
