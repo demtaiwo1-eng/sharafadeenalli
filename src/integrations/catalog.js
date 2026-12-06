@@ -101,7 +101,8 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
       startedAt: lastCollectionSource.startedAt || lastCollectionSource.lastCheckedAt || null,
       postsSeen: Number(lastCollectionSource.postsSeen ?? lastCollectionSource.postsReturned ?? 0),
       repliesSeen: Number(lastCollectionSource.repliesSeen || 0),
-      errorsCount: Number(lastCollectionSource.errorsCount || (lastCollectionSource.error ? 1 : 0))
+      errorsCount: Number(lastCollectionSource.errorsCount || (lastCollectionSource.error ? 1 : 0)),
+      coverageSummary: String(lastCollectionSource.coverageSummary || lastCollectionSource.note || "")
     } : null;
     return {
       ...item,
