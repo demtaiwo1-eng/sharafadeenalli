@@ -475,10 +475,10 @@ async function instagram(oauthAccessToken, credentials={}) {
 
 
 async function mastodon(oauthAccessToken) {
-  const instance=String(process.env.MASTODON_INSTANCE_URL || "").replace(/\/$/,"");
-  if (!instance) return { configured:false, posts:[], note:"MASTODON_INSTANCE_URL is not configured." };
+  const configuredInstance=String(process.env.MASTODON_INSTANCE_URL || "").trim();
+  const instance=String(configuredInstance || "https://mastodon.social").replace(/\/$/,"");
   const token=oauthAccessToken||process.env.MASTODON_ACCESS_TOKEN;
-  const headers=token ? { Authorization:"Bearer "+token } : {};
+  const headers={Accept:"application/json","User-Agent":"CampTechOyoMonitor/1.0",...(token?{Authorization:"Bearer "+token}:{})};
   const batches=await Promise.all(MASTODON_TAGS.map(async tag=>{
     try{return await fetchJson(instance+"/api/v1/timelines/tag/"+encodeURIComponent(tag)+"?limit=40",{headers});}
     catch{return [];}
@@ -488,7 +488,7 @@ async function mastodon(oauthAccessToken) {
     const text=cleanHtml(post.content);
     if(post.id && exactAnchor(text)) unique.set(String(post.id),{id:post.id,text,url:post.url,author:post.account?.acct||"",authorId:post.account?.id||null,publishedAt:post.created_at,replies:[]});
   }
-  return {configured:true,posts:[...unique.values()],note:"Public hashtag timelines for generated first-name and combined-name variants on the configured Mastodon instance. Results are deduplicated; coverage depends on that instance."};
+  return {configured:true,posts:[...unique.values()],sourceInstance:instance,note:(configuredInstance?"Public hashtag timelines on the configured Mastodon instance.":"No Mastodon instance was configured, so public hashtag timelines are read from mastodon.social by default.")+" Results are deduplicated; coverage is limited to that instance, not the whole Fediverse."};
 }
 
 async function rss() {
@@ -531,14 +531,18 @@ async function rss() {
 }
 
 async function gdelt() {
-  // DOC 2.0 supports an absolute/relative window of up to the latest three months.
-  // Search spelling variants together and retain the exact 90-day window locally.
+  // Keep the free DOC query compact: long OR lists can produce non-JSON error pages.
+  const queryTerms = [
+    '"Sarafadeen Alli"', '"Sharafadeen Alli"', '"Sarafadeen"', '"Sharafadeen"',
+    '"#sarafadeen"', '"#sarafadeenalli"', '"#sharafadeen"', '"#sharafadeenalli"',
+    '"#oyo"', '"Oyo State"', '"Ibadan"', '"Ogbomoso"', '"Iseyin"', '"Saki"', '"Ibarapa"', '"Oke-Ogun"'
+  ];
   const params = new URLSearchParams({
-    query: SEARCH_QUERIES.map(query => query.replace(/"/g, "")).map(query => '"' + query + '"' ).join(" OR "),
+    query: queryTerms.join(" OR "),
     mode: "ArtList",
     format: "json",
-    maxrecords: "250",
-    timespan: "3m",
+    maxrecords: "75",
+    timespan: "7d",
     sort: "DateDesc"
   });
   let response;
@@ -548,91 +552,62 @@ async function gdelt() {
       signal: AbortSignal.timeout(25000)
     });
     if (response.status !== 429 || attempt === 2) break;
-    // GDELT asks clients to keep requests at least five seconds apart.
     await new Promise(resolve => setTimeout(resolve, 6500 * (attempt + 1)));
   }
-  if (!response.ok) { const error = new Error("gdelt_http_" + response.status); error.status = response.status; throw error; }
-  if (!(response.headers.get("content-type") || "").includes("json")) throw new Error("gdelt_non_json_response");
-  const data = await response.json();
-  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  if (!response.ok) {
+    const error = new Error("gdelt_http_" + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  const body = await response.text();
+  let data;
+  try { data = JSON.parse(body); }
+  catch {
+    const error = new Error("gdelt_non_json_response");
+    error.status = response.status;
+    throw error;
+  }
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const posts = (data.articles || []).filter(item => item.url && item.title && item.seendate).map(item => {
     const match = String(item.seendate).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     const publishedAt = match ? new Date(Date.UTC(Number(match[1]), Number(match[2])-1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]))).toISOString() : null;
     return { id: item.url, text: String(item.title).slice(0,12000), url: item.url, author: item.domain || item.sourcecountry || "GDELT-indexed publisher", publishedAt, replies: [], queryMatched: true };
   }).filter(item => item.publishedAt && Date.parse(item.publishedAt) >= cutoff && exactAnchor(item.text));
-  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across Sarafadeen/Sharafadeen name variants. Rolling three-month API window, capped at 250 articles per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
+  return { configured: true, posts, note: "Free, keyless GDELT DOC 2.0 search across candidate hashtags and Oyo place names. Rolling seven-day API window, capped at 75 article metadata records per run; the stored timestamp is GDELT's seen date, not independently confirmed publisher publication time. News coverage is not exhaustive." };
 }
-
 
 let blueskySearchTurn = 0;
-let blueskySession = null;
-async function getBlueskySession() {
-  const handle=String(process.env.BLUESKY_HANDLE||"").trim();
-  const password=String(process.env.BLUESKY_APP_PASSWORD||"").trim();
-  if(!handle||!password)return null;
-  const now=Date.now();
-  if(blueskySession?.accessJwt&&blueskySession.expiresAt>now+5*60*1000)return blueskySession;
-  const pds=blueskySession?.pds||"https://bsky.social";
-  const refresh=blueskySession?.refreshJwt;
-  const endpoint=refresh&&blueskySession?.expiresAt<=now+5*60*1000
-    ?pds+"/xrpc/com.atproto.server.refreshSession"
-    :"https://bsky.social/xrpc/com.atproto.server.createSession";
-  const response=await fetch(endpoint,{
-    method:refresh&&endpoint.includes("refreshSession")?"POST":"POST",
-    headers:{"Content-Type":"application/json",Accept:"application/json",...(refresh&&endpoint.includes("refreshSession")?{Authorization:"Bearer "+refresh}:{})},
-    body:JSON.stringify(refresh&&endpoint.includes("refreshSession")?{}:{identifier:handle,password}),
-    signal:AbortSignal.timeout(10000)
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.accessJwt) {
-    const error=new Error("bluesky_auth_failed_"+(data.error||response.status));
-    error.status=response.status;
-    throw error;
-  }
-  const pdsEndpoint=(data.didDoc?.service||[]).find(service=>service.type==="AtprotoPersonalDataServer")?.serviceEndpoint||pds;
-  blueskySession={accessJwt:data.accessJwt,refreshJwt:data.refreshJwt||refresh,pds:pdsEndpoint,expiresAt:now+90*60*1000};
-  return blueskySession;
-}
+const BLUESKY_SEARCH_TERMS = [
+  "Sarafadeen Alli", "Sharafadeen Alli", "#sarafadeen", "#sarafadeenalli",
+  "#sharafadeen", "#sharafadeenalli", "#oyo", "#alli #oyo"
+];
 async function bluesky() {
-  const session=await getBlueskySession();
-  if(!session)return {configured:false,posts:[],note:"Bluesky rapid search is dormant until BLUESKY_HANDLE and a dedicated BLUESKY_APP_PASSWORD are configured in the API service. Do not use the account's main password."};
-  // Rotate all supported name variants one authenticated search request per scan.
-  const query = FIRST_NAME_VARIANTS[blueskySearchTurn++ % FIRST_NAME_VARIANTS.length];
-  const url = session.pds + "/xrpc/app.bsky.feed.searchPosts?q=" +
-    encodeURIComponent(query) + "&sort=latest&limit=100";
-  const data = await fetchJson(url, {
-    headers: {
-      Accept: "application/json",
-      Authorization: "Bearer " + session.accessJwt,
-      "atproto-proxy": "did:web:api.bsky.app#bsky_appview"
-    },
-    timeoutMs: 8000
-  });
-  const posts = [];
-  for (const view of (data.posts || [])) {
-    const record = view.record || {};
-    const text = String(record.text || "");
-    const author = String(view.author?.handle || "");
-    const match = matchSubject(text, author + " " + String(view.author?.displayName || ""));
-    if (!match.matched || match.matchType === "first_name_candidate") continue;
-    const uri = String(view.uri || "");
-    const rkey = uri.split("/").pop();
-    if (!uri || !author || !rkey) continue;
+  // Public AppView search supports unauthenticated reads; do not require an account password.
+  const query=BLUESKY_SEARCH_TERMS[blueskySearchTurn++ % BLUESKY_SEARCH_TERMS.length];
+  const url="https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
+    encodeURIComponent(query)+"&sort=latest&limit=100";
+  const data=await fetchJson(url,{headers:{Accept:"application/json","User-Agent":"CampTechOyoMonitor/1.0"},timeoutMs:12000});
+  const posts=[];
+  for(const view of (data.posts||[])){
+    const record=view.record||{};
+    const text=String(record.text||"");
+    const author=String(view.author?.handle||"");
+    const match=matchMonitoringScope(text,author+" "+String(view.author?.displayName||""));
+    if(!match.matched)continue;
+    const uri=String(view.uri||"");
+    const rkey=uri.split("/").pop();
+    if(!uri||!author||!rkey)continue;
     posts.push({
-      id: uri,
-      text,
-      url: "https://bsky.app/profile/" + encodeURIComponent(author) + "/post/" + encodeURIComponent(rkey),
-      author,
-      authorId: view.author?.did || null,
-      publishedAt: record.createdAt || view.indexedAt || null,
-      replies: [],
-      queryMatched: true
+      id:uri,text,
+      url:"https://bsky.app/profile/"+encodeURIComponent(author)+"/post/"+encodeURIComponent(rkey),
+      author,authorId:view.author?.did||null,
+      publishedAt:record.createdAt||view.indexedAt||null,
+      replies:[],queryMatched:true,match
     });
   }
   return {
-    configured: true,
-    posts,
-    note: "Authenticated public Bluesky search for monitored spelling variants; one latest-search request per fast scan. Results are limited to indexed posts returned by Bluesky."
+    configured:true,posts,
+    note:"Unauthenticated public Bluesky AppView search for candidate and Oyo hashtags; one rotating latest-search query per scan. Coverage is limited to public posts indexed and returned by Bluesky."
   };
 }
 

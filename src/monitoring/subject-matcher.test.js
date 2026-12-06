@@ -41,7 +41,9 @@ test("includes the Oyo and candidate hashtag combinations in discovery queries",
 });
 
 test("accepts explicit Oyo hashtag and local-area public discourse",()=>{
-  assert.equal(matchMonitoringScope("Community update #oyo").matchType,"oyo_hashtag");
+  assert.equal(matchMonitoringScope("Community update #oyo").matched,false);
+  assert.equal(matchMonitoringScope("Community update #oyo #ibadan").matchType,"oyo_hashtag_with_context");
+  assert.equal(matchMonitoringScope("#Alli #Oyo public meeting").matchType,"alli_oyo_hashtag_pair");
   assert.equal(matchMonitoringScope("Road repairs reported in Ibadan North").scopeType,"oyo_public_discourse");
   assert.equal(matchMonitoringScope("Senator Sarafadeen Alli visits Ogbomoso").scopeType,"candidate");
   assert.equal(matchMonitoringScope("A public update #sarafadeen").scopeType,"candidate");

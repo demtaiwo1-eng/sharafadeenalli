@@ -101,14 +101,18 @@ function matchSubject(text, context = "") {
 function matchOyoPublicDiscourse(text, context = "") {
   const content=String(text||"")+" "+String(context||"");
   const oyoTag=/(^|[^\p{L}\p{N}_])#oyo(?![\p{L}\p{N}_])/iu.test(content);
-  if(oyoTag)return {matched:true,confidence:0.9,matchType:"oyo_hashtag",scopeType:"oyo_public_discourse",oyoTerm:"#oyo"};
+  const alliTag=/(^|[^\p{L}\p{N}_])#alli(?![\p{L}\p{N}_])/iu.test(content);
+  if(oyoTag&&alliTag)return {matched:true,confidence:0.82,matchType:"alli_oyo_hashtag_pair",scopeType:"oyo_public_discourse",oyoTerm:"#alli #oyo"};
+  const explicitOyoState=/\bOyo\s+(?:State|Govt|Government|20\d{2})\b/i.test(content);
   const explicitOyoPlace=/\b(?:Oyo(?:\s+State)?|Ogbomosho|Ogbomoso|Iseyin|Saki|Ibarapa|Oke[-\s]Ogun|Akinyele|Egbeda|Oluyole|Lagelu|Afijio|Atiba|Atisbo|Irepo|Orelope|Ori\s+Ire|Ona\s+Ara)\b/i.test(content);
   const roadNameOnly=/\bLagos[-\s]+Ibadan\s+Expressway\b/i.test(content)&&!explicitOyoPlace;
   if(roadNameOnly)return {matched:false,confidence:0,matchType:"road_name_only",scopeType:null};
   const localTokens=tokens(content);
-  const place=localTokens.find(token=>OYO_TERMS.has(token));
+  const place=localTokens.find(token=>token!=="oyo"&&OYO_TERMS.has(token));
+  if(oyoTag&&(place||explicitOyoState))return {matched:true,confidence:0.88,matchType:"oyo_hashtag_with_context",scopeType:"oyo_public_discourse",oyoTerm:"#oyo"};
+  if(explicitOyoState)return {matched:true,confidence:0.86,matchType:"explicit_oyo_state_reference",scopeType:"oyo_public_discourse",oyoTerm:"Oyo State"};
   if(place)return {matched:true,confidence:0.78,matchType:"oyo_geographic_context",scopeType:"oyo_public_discourse",oyoTerm:place};
-  return {matched:false,confidence:0,matchType:"no_oyo_context",scopeType:null};
+  return {matched:false,confidence:0,matchType:"insufficient_oyo_context",scopeType:null};
 }
 function matchMonitoringScope(text, context = "") {
   const subject=matchSubject(text,context);

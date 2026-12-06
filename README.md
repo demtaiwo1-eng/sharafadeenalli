@@ -21,9 +21,9 @@ This repository now contains an initial Node.js/PostgreSQL API foundation. It is
 - `GET /v1/operations/projects` — public projects only.
 - `POST /v1/admin/updates` — protected ingestion endpoint; requires `Authorization: Bearer <ADMIN_API_TOKEN>`.
 
-## Active monitoring scope\n\nThe initial geographic scope is **Oyo State, Nigeria**, with Sarafadeen Alli as the named discovery/context anchor. Coverage includes Ibadan, Ogbomosho, Oyo, Ibarapa, Oke-Ogun and the Oyo Central, Oyo North and Oyo South senatorial districts. Federal and national developments are included only when materially relevant to Oyo. Issue areas include governance, public services, infrastructure, education, health, agriculture, jobs, security, environment, budgets, legislation and constituency issues.\n\nCollection includes public posts, replies and nested replies where platform access permits. Discovery queries include #Sarafadeen, #SarafadeenAlli, spelling variants, #Oyo, and combinations such as #AlliOyo. The matching pipeline separates high-confidence candidate mentions from Oyo public-discourse matches; weak first-name-only matches and unrelated platform content are not counted in analytics. Geographic relevance must be evidenced; a mention of the anchor alone does not prove Oyo relevance. English, Yoruba and Nigerian Pidgin are in scope. Analysis is aggregate and evidence-led; individual political profiling, voter-preference inference and individual-targeted political persuasion are excluded.\n\n## Platform API integration catalogue
+## Active monitoring scope\n\nThe initial geographic scope is **Oyo State, Nigeria**, with Sarafadeen Alli as the named discovery/context anchor. Coverage includes Ibadan, Ogbomosho, Oyo, Ibarapa, Oke-Ogun and the Oyo Central, Oyo North and Oyo South senatorial districts. Federal and national developments are included only when materially relevant to Oyo. Issue areas include governance, public services, infrastructure, education, health, agriculture, jobs, security, environment, budgets, legislation and constituency issues.\n\nCollection includes public posts, replies and nested replies where platform access permits. Discovery queries include #Sarafadeen, #SarafadeenAlli, spelling variants, #Oyo, and combinations such as #AlliOyo. A standalone #Oyo tag is not enough by itself: Oyo posts must also contain local geographic context or a specific #Alli #Oyo combination. The matching pipeline separates high-confidence candidate mentions from Oyo public-discourse matches; weak first-name-only matches and unrelated platform content are not counted in analytics. Geographic relevance must be evidenced; a mention of the anchor alone does not prove Oyo relevance. English, Yoruba and Nigerian Pidgin are in scope. Analysis is aggregate and evidence-led; individual political profiling, voter-preference inference and individual-targeted political persuasion are excluded.\n\n## Platform API integration catalogue
 
-The current API catalogue contains 17 implemented entries: X, Bluesky, Reddit, YouTube, Facebook, Instagram, Threads, TikTok, LinkedIn, Mastodon, Telegram, Discord, public news/RSS feeds, government/election open data, Twitch, Tumblr and Hacker News. Additional providers are not represented as live integrations until their catalogue entries and server-side adapters are implemented.
+The integration catalogue lists 17 providers, but catalogue presence does not mean an adapter is implemented or connected. Only the specific collectors documented below are active; other entries remain catalogue-only or authorization-ready until their server-side adapters and permissions are verified.
 
 Configure credentials only in the Render service's secret environment settings (or another server-side secret manager). Never put API keys in the GitHub Pages frontend, browser local storage, source control, or public API responses. The catalogue's `configured` flag only checks whether required environment variables exist; it does not validate a token, confirm platform approval, or guarantee a data entitlement.
 
@@ -71,12 +71,12 @@ Use public and authorised sources only. Preserve the original source URL and dat
 ### Configured public-source collection adapters
 
 The API has optional, permission-scoped collectors for:
-- GDELT DOC 2.0 public news search (free, no API key; rolling seven-day query, up to 75 article metadata records, no comments/replies).
-- Bluesky public search and available public reply threads.
+- GDELT DOC 2.0 public news search (free, no API key; compact rolling seven-day query, up to 75 article metadata records, no comments/replies).
+- Unauthenticated Bluesky public AppView search for candidate/Oyo hashtags (public posts only; no account password required).
 - X recent search when an eligible bearer token is configured.
 - Reddit OAuth search and provider-returned nested comment trees.
 - YouTube Data API video search and available top-level/reply comments.
-- Mastodon public hashtag timelines on the configured instance.
+- Mastodon public hashtag timelines on `mastodon.social` by default, or the optional `MASTODON_INSTANCE_URL` instance.
 - Public RSS/Atom feed entries supplied in `NEWS_RSS_FEEDS`.
 
 Optional environment variables:
@@ -127,7 +127,7 @@ Optional provider app credentials (set only in Render's private environment sett
 - LinkedIn: `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`.
 - Mastodon: `MASTODON_OAUTH_CLIENT_ID`, `MASTODON_OAUTH_CLIENT_SECRET`.
 
-OAuth client registrations and permission approval are still required; they are not created automatically by this application. Use only free developer registrations and free API entitlements. X read access and some other provider capabilities may require paid API access; do not activate a paid plan. A successful OAuth sign-in confirms account authorization, not permission to collect every post or reply. Existing collectors now consume stored OAuth access tokens for X, Reddit, YouTube and Mastodon where their API permissions permit; the other providers are authorization-ready but still need their collection adapters and approved scopes before ingestion is enabled.
+OAuth client registrations and permission approval are required for X, Reddit, YouTube and Meta; the application does not create those registrations automatically. Use free developer registrations and free API entitlements; X read access may require a paid tier, and no paid plan should be activated without approval. Bluesky public AppView search and Mastodon public hashtag timelines do not require account credentials. A successful OAuth sign-in confirms account authorization, not permission to collect every post or reply. Catalogue entries without a working server-side collector are not active integrations.
 
 Endpoints:
 - `GET /v1/auth/readiness` — public boolean-only OAuth setup check; never returns secret values.

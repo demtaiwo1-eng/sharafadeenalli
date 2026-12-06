@@ -45,3 +45,14 @@ test("WhatsApp is identified as a separate webhook integration", () => {
   const whatsapp = rows.find(item => item.id === "whatsapp");
   assert.equal(whatsapp.collectorStatus, "separate_webhook_integration");
 });
+
+
+test("Bluesky and Mastodon public collectors do not require account credentials",()=>{
+  const rows=getIntegrationCatalog({});
+  for(const id of ["bluesky","mastodon"]){
+    const provider=rows.find(item=>item.id===id);
+    assert.equal(provider.configurationStatus,"no_credentials_required");
+    assert.equal(provider.connectionStatus,"public_access_not_tested");
+    assert.equal(provider.collectorStatus,"implemented");
+  }
+});
