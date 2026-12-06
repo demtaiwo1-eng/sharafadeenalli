@@ -582,7 +582,7 @@ const BLUESKY_SEARCH_TERMS = [
   "#sharafadeen", "#sharafadeenalli", "#oyo", "#alli #oyo"
 ];
 async function bluesky() {
-  // Public AppView search supports unauthenticated reads; do not require an account password.
+  // Public Bluesky search supports unauthenticated reads; do not require an account password.
   const query=BLUESKY_SEARCH_TERMS[blueskySearchTurn++ % BLUESKY_SEARCH_TERMS.length];
   const url="https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q="+
     encodeURIComponent(query)+"&sort=latest&limit=100";
