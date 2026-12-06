@@ -58,6 +58,12 @@ function generateSearchQueries() {
 }
 function matchSubject(text, context = "") {
   const content = String(text || "");
+  const candidateTag=content.match(/(^|[^\\p{L}\\p{N}_])#(sarafadeen|sharafadeen)(alli)?(?![\\p{L}\\p{N}_])/iu);
+  if(candidateTag)return {
+    matched:true,confidence:0.96,matchType:"candidate_hashtag",
+    firstNameVariant:candidateTag[2].toLowerCase(),
+    surname:candidateTag[3]?"alli":null
+  };
   const allTokens = tokens(content + " " + context);
   const firstHits = [];
   const surnameHits = [];
