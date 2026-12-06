@@ -58,7 +58,7 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
   const runs = runtime.collectionRuns || {};
   const oauthConnections = runtime.oauthConnections || {};
   return INTEGRATIONS.map(({ env: requiredEnv, ...item }) => {
-    const oauthProvider = item.id === "youtube" ? "google" : item.id;
+    const oauthProvider = item.id;
     const oauth = oauthConnections[oauthProvider] || null;
     const run = runs[item.id] || null;
     const configuredFromEnv = isConfigured(item.id, env);
@@ -75,12 +75,14 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
     let connectionStatus;
     if (item.auth === "public_api") {
       const publicRun = item.id === "bluesky" ? runtime.blueskyLiveSearch : run;
-      if (publicRun?.status === "succeeded") connectionStatus = "public_access_validated";
+      if (publicRun?.status === "running") connectionStatus = "checking";
+      else if (publicRun?.status === "succeeded") connectionStatus = "public_access_validated";
       else if (publicRun?.status === "partial") connectionStatus = "public_access_partial";
       else if (["failed", "rate_limited"].includes(publicRun?.status)) connectionStatus = "provider_unavailable";
       else connectionStatus = "public_access_not_tested";
     } else if (hasOauthToken) {
       if (tokenExpired && !hasRefreshToken) connectionStatus = "reauthorization_required";
+      else if (run?.status === "running") connectionStatus = "checking";
       else if (run?.status === "partial") connectionStatus = "partial_access";
       else if (run?.status === "succeeded") connectionStatus = "connected";
       else if (["failed", "rate_limited"].includes(run?.status)) connectionStatus = "provider_unavailable";
@@ -93,7 +95,7 @@ function getIntegrationCatalog(env = process.env, runtime = {}) {
       connectionStatus = "not_configured";
     }
     const connected = ["connected", "partial_access", "public_access_validated", "public_access_partial"].includes(connectionStatus);
-    const lastCollectionSource = run || (item.id === "bluesky" ? runtime.blueskyLiveSearch : null);
+    const lastCollectionSource = item.id === "bluesky" && runtime.blueskyLiveSearch ? runtime.blueskyLiveSearch : run;
     const lastCollection = lastCollectionSource ? {
       status: lastCollectionSource.status,
       startedAt: lastCollectionSource.startedAt || lastCollectionSource.lastCheckedAt || null,
